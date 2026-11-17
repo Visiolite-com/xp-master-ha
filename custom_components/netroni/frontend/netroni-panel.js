@@ -148,6 +148,10 @@ class NetroniPanel extends HTMLElement {
           const pct = this.shadowRoot.querySelector(`[data-pct="${CSS.escape(ev.target.dataset.key)}"]`);
           if (pct) pct.textContent = `${Math.round((Number(ev.target.value) / 255) * 100)} %`;
         }
+        if (ev.target.dataset?.action === "scene-kelvin") {
+          const kv = this.shadowRoot.querySelector(`[data-kv="${CSS.escape(ev.target.dataset.key)}"]`);
+          if (kv) kv.textContent = `${ev.target.value} K`;
+        }
         return;
       }
       const knxAction = ev.target.dataset?.action;
@@ -812,9 +816,11 @@ class NetroniPanel extends HTMLElement {
     const { light } = this._dialog;
     const name = this.shadowRoot.getElementById("light-name").value;
     const area = this.shadowRoot.getElementById("light-area").value || null;
+    const { entry } = this._dialog;
+    const chosen = this._chosenProfile();
     await this._run(async () => {
       await this._call({ type: "netroni/update_light", entity_id: light.entity_id, name, area_id: area });
-      await this._applyProfileChoice(this._dialog.entry, light.id);
+      await this._applyProfileChoice(entry, light.id, chosen);
     });
   }
 
@@ -896,7 +902,7 @@ class NetroniPanel extends HTMLElement {
 
   /** A light's circadian profile choice: its own profile, none, or its group's. Colour-only profiles only
    * for tunable white: a dimmable light takes only a profile's dimming. "" without circadian here. */
-  _profileChoice(entry, lightId, kind) {
+  _profileChoice(entry, lightId, kind, picked = null) {
     const st = this._circadian[entry];
     if (!st || st.failed || !lightId) return "";
     const profiles = st.profiles || [];
@@ -912,25 +918,30 @@ class NetroniPanel extends HTMLElement {
             ${fits.length ? "" : kind === "tunable_white" ? "No profile yet: make one in the Circadian tab." : "No profile with a dimming curve yet."}</div></div>
           <select id="light-profile" ${this._busy || !this._admin ? "disabled" : ""}>
             <option value="">${viaGroup ? "Its group's" : "None"}</option>
-            ${fits.map((p) => `<option value="${esc(p.id)}" ${own?.id === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
+            ${fits.map((p) => `<option value="${esc(p.id)}" ${(picked ?? own?.id) === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
           </select>
         </div>`;
   }
 
+  /** The profile picked in the open dialog; null without the choice. Read it before _run: its busy
+   * re-render rebuilds the dialog. */
+  _chosenProfile() {
+    return this.shadowRoot.getElementById("light-profile")?.value ?? null;
+  }
+
   /** The profile chosen in a dialog, if it changed: off its own profile first (a light follows one at most). */
-  async _applyProfileChoice(entry, lightId) {
-    const choice = this.shadowRoot.getElementById("light-profile");
+  async _applyProfileChoice(entry, lightId, chosen) {
     const st = this._circadian[entry];
-    if (!choice || !st || st.failed) return;
+    if (chosen == null || !st || st.failed) return;
     const own = (st.profiles || []).find((p) => (p.lights || []).includes(lightId));
-    if (choice.value === (own?.id || "")) return;
+    if (chosen === (own?.id || "")) return;
     const strip = ({ kelvin, brightness, following, ...profile }) => profile;
     let status = st;
     if (own) {
       status = await this._call({ type: "netroni/circadian_profile_set", entry_id: entry,
         profile: { ...strip(own), lights: own.lights.filter((id) => id !== lightId) } });
     }
-    const target = (status.profiles || []).find((p) => p.id === choice.value);
+    const target = (status.profiles || []).find((p) => p.id === chosen);
     if (target) {
       status = await this._call({ type: "netroni/circadian_profile_set", entry_id: entry,
         profile: { ...strip(target), lights: [...target.lights, lightId] } });
@@ -946,9 +957,10 @@ class NetroniPanel extends HTMLElement {
       return;
     }
     const { light } = this._dialog;
+    const chosen = this._chosenProfile();
     await this._run(async () => {
       await this._call({ type: "netroni/set_cct_range", entry_id: entry, uid, port, warm, cool });
-      await this._applyProfileChoice(entry, light);
+      await this._applyProfileChoice(entry, light, chosen);
     });
   }
 
@@ -2706,22 +2718,22 @@ class NetroniPanel extends HTMLElement {
       <div class="packs">${blocks}</div></section>`;
   }
 
-  /** "Scene Evening", "Scene Evening on / off", "Kitchen ceiling on / off", "nothing". */
+  /** "Scene Evening", "Scene Evening · on / off", "Kitchen ceiling · on / off", "nothing". */
   _actionText(master, a) {
     if (!a || a.kind === "none") return "nothing";
     let text;
     const atLevel = a.brightness ? ` at ${Math.round((a.brightness / 255) * 100)} %` : "";
     if (a.kind.startsWith("scene")) {
       text = `Scene ${master.scenes.find((sc) => sc.id === a.scene_id)?.name || `${a.scene_id} (deleted)`}`;
-      text += { scene: "", scene_toggle: " on / off", scene_off: " off" }[a.kind] ?? "";
+      text += { scene: "", scene_toggle: " · on / off", scene_off: " · off" }[a.kind] ?? "";
     } else if (a.kind.startsWith("port")) {
       const light = master.lights.find((l) => l.id === a.light_id);
       const how = { port_on: "on", port_off: "off", port_toggle: "on / off" }[a.kind] + atLevel;
-      text = `${light ? light.name || light.default_name : "A port (gone)"} ${how}`;
+      text = `${light ? light.name || light.default_name : "A port (gone)"} · ${how}`;
     } else {
       const group = master.groups.find((g) => g.id === a.group_id)?.name || `${a.group_id} (deleted)`;
       const how = { group_on: "on", group_off: "off", group_toggle: "on / off" }[a.kind] + atLevel;
-      text = `${group} ${how}`;
+      text = `${group} · ${how}`;
     }
     return a.transition == null ? text : `${text} · ${+a.transition.toFixed(3)} s`;
   }
@@ -3035,6 +3047,8 @@ class NetroniPanel extends HTMLElement {
     // Keep what was typed when the dialog re-renders (busy state).
     const typedName = this.shadowRoot.getElementById("light-name")?.value;
     const typedArea = this.shadowRoot.getElementById("light-area")?.value;
+    const typedProfile = this._shownDialog === d ? this._chosenProfile() : null; // not a former dialog's
+    this._shownDialog = d;
     let title = "";
     let body = "";
     let action = "";
@@ -3052,7 +3066,7 @@ class NetroniPanel extends HTMLElement {
             <option value="">No area</option>
             ${areas.map((a) => `<option value="${esc(a.area_id)}" ${a.area_id === current ? "selected" : ""}>${esc(a.name)}</option>`).join("")}
           </select></label>
-        ${this._profileChoice(d.entry, d.light.id, d.light.kind)}`;
+        ${this._profileChoice(d.entry, d.light.id, d.light.kind, typedProfile)}`;
       action = `<button class="btn" data-action="save-light" ${this._busy ? "disabled" : ""}>Save</button>`;
     } else if (d.kind === "group") {
       const master = this._master(d.entry);
@@ -3095,6 +3109,16 @@ class NetroniPanel extends HTMLElement {
       const master = this._master(d.entry);
       title = d.sceneId ? `Edit ${esc(d.name || "scene")}` : "New scene";
       const lock = this._busy ? "disabled" : "";
+      // A tunable white's colour temperature: a slider over its strip's range only (a value from before,
+      // outside it, moves to the nearest end, as the light itself does).
+      const kelvinSlider = (key, e, light) => {
+        const [lo, hi] = light.min_kelvin && light.max_kelvin ? [light.min_kelvin, light.max_kelvin] : CCT_DEFAULT;
+        if (e.kelvin != null) e.kelvin = Math.max(lo, Math.min(hi, e.kelvin));
+        const k = e.kelvin ?? Math.round((lo + hi) / 2 / 50) * 50;
+        return `<label class="scene-k"><input class="k-slider" type="range" min="${lo}" max="${hi}" step="50" value="${k}"
+            style="background: ${this._cctGradient(lo, hi)}" aria-label="Colour temperature" data-action="scene-kelvin"
+            data-key="${esc(key)}" ${lock}><span class="scene-kv" data-kv="${esc(key)}">${e.kelvin != null ? `${e.kelvin} K` : "– K"}</span></label>`;
+      };
       const row = (key, name, sub, light) => {
         const e = d.entries[key];
         const set = e
@@ -3102,8 +3126,7 @@ class NetroniPanel extends HTMLElement {
               <label class="tw"><input type="checkbox" data-action="scene-on" data-key="${esc(key)}" ${e.on ? "checked" : ""} ${lock}><span class="switch"></span>On</label>
               <input class="slider" type="range" min="1" max="255" value="${e.brightness}" data-action="scene-brightness" data-key="${esc(key)}" ${lock}>
               <span class="scene-pct" data-pct="${esc(key)}">${Math.round((e.brightness / 255) * 100)} %</span>
-              ${light?.kind === "tunable_white" ? `<label class="scene-k"><input type="number" min="${light.min_kelvin || 1000}" max="${light.max_kelvin || 10000}" step="50"
-                value="${e.kelvin ?? ""}" data-action="scene-kelvin" data-key="${esc(key)}" ${lock}> K</label>` : ""}
+              ${light?.kind === "tunable_white" ? kelvinSlider(key, e, light) : ""}
             </div>`
           : "";
         return `<div class="scene-row ${e ? "in" : ""}">
@@ -3175,7 +3198,7 @@ class NetroniPanel extends HTMLElement {
         <div class="cct-bar" id="cct-bar" style="background: ${this._cctGradient(d.warm, d.cool)}"></div>
         <div class="cct-labels" id="cct-labels">${this._cctLabels(d.warm, d.cool)}</div>
         <p class="sub">Home Assistant, Matter and the XP-Mini use this range for this light. A colour temperature outside the new range moves to its nearest end.</p>`;
-      body += this._profileChoice(d.entry, d.light, "tunable_white");
+      body += this._profileChoice(d.entry, d.light, "tunable_white", typedProfile);
       action = `<button class="btn" data-action="save-cct" ${this._busy ? "disabled" : ""}>Save</button>`;
     } else if (d.kind === "pairs") {
       const mini = this._mini(d.entry, d.uid);
@@ -3566,9 +3589,17 @@ const STYLE = `
   .scene-set .slider { flex: 1; min-width: 0; }
   .scene-set .tw { margin-top: 0; flex: none; }
   .scene-pct { flex: none; width: 40px; text-align: right; font-size: 13px; color: var(--secondary-text-color); }
-  .scene-k { flex: none; display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--secondary-text-color); }
-  .scene-k input { width: 64px; font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line);
-    background: var(--input-fill-color, var(--secondary-background-color)); color: var(--primary-text-color); }
+  .scene-set:has(.scene-k) { flex-wrap: wrap; row-gap: 10px; }
+  .scene-k { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--secondary-text-color); }
+  .scene-kv { flex: none; width: 52px; text-align: right; }
+  .k-slider { flex: 1; min-width: 0; height: 8px; margin: 0; border-radius: 4px; border: 1px solid var(--line);
+    -webkit-appearance: none; appearance: none; cursor: pointer; }
+  .k-slider:disabled { opacity: .5; cursor: default; }
+  .k-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+    background: var(--card-background-color, #fff); border: 2px solid var(--primary-color); box-shadow: 0 1px 2px rgba(0, 0, 0, .3); }
+  .k-slider::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%;
+    background: var(--card-background-color, #fff); border: 2px solid var(--primary-color); box-shadow: 0 1px 2px rgba(0, 0, 0, .3); }
+  .k-slider::-moz-range-track { background: transparent; }
   .scene-members { max-height: 380px; }
   .field .choice .seconds { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 13px; }
   .field .choice .seconds input { width: 72px; padding: 6px 8px; flex: none; margin: 0; }
