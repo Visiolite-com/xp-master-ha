@@ -1,6 +1,7 @@
 """Repairs: an offline XP-Mini (the fix removes it from the XP-Master when it was taken away), and a
 new XP-Mini found while another is offline (the fix makes it that one's replacement, or confirms it
-is a new XP-Mini). The same two for X-Packs (xp-master docs/x-packs.md)."""
+is a new XP-Mini). The same two for X-Packs (xp-master docs/x-packs.md), and one for an X-Pack whose
+buttons were cleared because it came from another installation (the fix is "Got it")."""
 from __future__ import annotations
 
 from typing import Any
@@ -33,6 +34,8 @@ async def async_create_fix_flow(hass: HomeAssistant, issue_id: str, data: dict[s
         return PackReplacementFlow(data or {})
     if (data or {}).get("kind") == "pack_remove":
         return RemoveOfflinePackFlow(data or {})
+    if (data or {}).get("kind") == "pack_cleared":
+        return PackClearedFlow(data or {})
     return RemoveOfflineMiniFlow(data or {})
 
 
@@ -253,3 +256,27 @@ class RemoveOfflinePackFlow(_PackFlow):
             return self.async_create_entry(data={})
         return self.async_show_form(step_id="confirm", data_schema=vol.Schema({}), description_placeholders={
             "name": pack_name(pack), "uid": pack.get("hardware_uid") or self._uid})
+
+
+class PackClearedFlow(_PackFlow):
+    """It was set up somewhere else, so its buttons were cleared: "Got it" ends the notice. It also goes by
+    itself once every cleared button is set up again."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        return await self.async_step_confirm()
+
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        hub = self._hub()
+        if hub is None:
+            return self.async_abort(reason="not_loaded")
+        pack = hub.pack(self._uid)
+        if pack is None or not pack.get("cleared"):
+            return self.async_abort(reason="resolved")  # set up again, or removed, meanwhile
+        if user_input is not None:
+            try:
+                await hub.client.call("pack/dismiss_cleared", uid=self._uid)
+            except NetroniError as err:
+                return self.async_abort(reason="dismiss_failed", description_placeholders={"error": user_message(err)})
+            return self.async_create_entry(data={})
+        return self.async_show_form(step_id="confirm", data_schema=vol.Schema({}),
+                                    description_placeholders={"name": pack_name(pack)})

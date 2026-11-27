@@ -202,6 +202,23 @@
         }
       }
     },
+    "pack_cleared": {
+      "title": "{name}'s buttons need setting up again",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name}'s buttons need setting up again",
+            "description": "{name} was set up somewhere else before, so we've cleared its buttons. What they did there wouldn't work here.\n\nPlease set them up again in the Netroni panel. This message will go away by itself once every button is set up again, or you can close it now with \"Got it\".",
+            "submit": "Got it"
+          }
+        },
+        "abort": {
+          "not_loaded": "The XP-Master is not connected. Try again when it's online.",
+          "resolved": "Nothing to do any more: its buttons are set up again, or the X-Pack was removed.",
+          "dismiss_failed": "The XP-Master couldn't close this message: {error}"
+        }
+      }
+    },
     "restore": {
       "title": "Restore the settings of {name}?",
       "fix_flow": {

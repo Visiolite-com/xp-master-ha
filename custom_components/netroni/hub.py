@@ -23,6 +23,7 @@ OFFLINE_ISSUE = "mini_offline_"
 REPLACE_ISSUE = "mini_new_"  # Repairs issue: is this new XP-Mini replacing one that is offline?
 PACK_OFFLINE_ISSUE = "pack_offline_"
 PACK_REPLACE_ISSUE = "pack_new_"  # the same for X-Packs
+PACK_CLEARED_ISSUE = "pack_cleared_"  # an X-Pack from another installation: its buttons were cleared
 
 
 def pack_name(pack: dict) -> str:
@@ -511,6 +512,8 @@ class NetroniHub:
         packs_offline = {p["uid"]: p for p in packs if not p.get("online", True)}
         pack_candidates = ({p["uid"]: p for p in packs if p.get("replace_candidate") and p.get("online", True)}
                            if packs_offline else {})
+        # Until each button is set up again, or "Got it"; while it may be a replacement, that question comes first.
+        packs_cleared = {p["uid"]: p for p in packs if p.get("cleared") and p["uid"] not in pack_candidates}
         for domain, issue_id in list(issue_reg.issues):
             if domain != DOMAIN:
                 continue
@@ -521,6 +524,8 @@ class NetroniHub:
             if issue_id.startswith(PACK_OFFLINE_ISSUE) and issue_id.removeprefix(PACK_OFFLINE_ISSUE) not in packs_offline:
                 ir.async_delete_issue(self.hass, DOMAIN, issue_id)
             if issue_id.startswith(PACK_REPLACE_ISSUE) and issue_id.removeprefix(PACK_REPLACE_ISSUE) not in pack_candidates:
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+            if issue_id.startswith(PACK_CLEARED_ISSUE) and issue_id.removeprefix(PACK_CLEARED_ISSUE) not in packs_cleared:
                 ir.async_delete_issue(self.hass, DOMAIN, issue_id)
         for uid, mini in candidates.items():
             ir.async_create_issue(
@@ -552,6 +557,13 @@ class NetroniHub:
                 severity=ir.IssueSeverity.WARNING, translation_key="pack_replacement",
                 translation_placeholders={"name": pack_name(pack), "uid": pack.get("hardware_uid") or uid},
                 data={"entry_id": self.entry.entry_id, "uid": uid, "kind": "pack_replace"},
+            )
+        for uid, pack in packs_cleared.items():
+            ir.async_create_issue(
+                self.hass, DOMAIN, PACK_CLEARED_ISSUE + uid, is_fixable=True, is_persistent=False,
+                severity=ir.IssueSeverity.WARNING, translation_key="pack_cleared",
+                translation_placeholders={"name": pack_name(pack)},
+                data={"entry_id": self.entry.entry_id, "uid": uid, "kind": "pack_cleared"},
             )
         for uid, pack in packs_offline.items():
             ir.async_create_issue(
