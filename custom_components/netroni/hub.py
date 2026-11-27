@@ -13,7 +13,15 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 
 from .client import AuthFailed, CannotConnect, CommandError, _hex, async_entry_token, client_for_entry
-from .const import API_VERSION, CONF_FINGERPRINT, CONF_NEXT_FINGERPRINT, DOMAIN, PORTS_PER_MINI
+from .const import (
+    API_VERSION,
+    CONF_FINGERPRINT,
+    CONF_NEXT_FINGERPRINT,
+    DOMAIN,
+    FEATURE_XPOE,
+    PORTS_PER_MINI,
+    PRODUCT_X_POE,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -24,6 +32,9 @@ REPLACE_ISSUE = "mini_new_"  # Repairs issue: is this new XP-Mini replacing one 
 PACK_OFFLINE_ISSUE = "pack_offline_"
 PACK_REPLACE_ISSUE = "pack_new_"  # the same for X-Packs
 PACK_CLEARED_ISSUE = "pack_cleared_"  # an X-Pack from another installation: its buttons were cleared
+# X-PoE switches: one Repairs issue per switch at most, named by what is the matter with it.
+XPOE_ISSUE = "xpoe_"  # followed by the kind and the switch's uid ("xpoe_login_0000:F8DC7A32573F")
+XPOE_ISSUE_KINDS = ("offline", "certificate", "login", "address")
 
 
 def pack_name(pack: dict) -> str:
@@ -54,6 +65,12 @@ class NetroniHub:
         self.states: dict[str, dict] = {}
         self.group_states: dict[str, dict] = {}  # group id -> {"on", "brightness"}
         self.update_status: dict = {}  # XP-Master updates (update/status); empty: not supported
+        self.features: frozenset[str] = frozenset()  # hello's features: what it does beyond the API version
+        self.xpoe_found: list[dict] = []  # X-PoE switches seen, not added (xpoe/found): {mac, host, address, reason}
+        # uid -> an X-PoE switch's own settings page (xpoe/ports' web_url), the device page's "Visit" link.
+        # Asked once per switch and connection; get_config does not carry a switch's address.
+        self.xpoe_web_urls: dict[str, str] = {}
+        self._xpoe_asking: set[str] = set()
         self.mini_updates: dict[str, dict] = {}  # uid -> its last mini_update_status (firmware updates)
         self.pack_updates: dict[str, dict] = {}  # uid -> its last pack_update_status (X-Pack firmware)
         self.restore_offered = False  # a backup restore is offered: keep entities the settings lack
@@ -113,6 +130,8 @@ class NetroniHub:
             states = await self.client.call("get_state")
             group_states = await self._group_states()
             update_status = await self._update_status()
+            features = frozenset(hello.get("features") or ())
+            xpoe_found = await self._xpoe_found() if FEATURE_XPOE in features else []
             await self.client.call("subscribe")
             await self._take_keys(hello.get("key_rotation"))
         except (CannotConnect, CommandError):
@@ -123,6 +142,7 @@ class NetroniHub:
         old = self.config
         old_prefix = self.entity_prefix if self.config else None
         self.master, self.config, self.states = hello["master"], config, states
+        self.features, self.xpoe_found = features, xpoe_found
         self.mini_updates = {m["uid"]: {"uid": m["uid"], **m["firmware_update"]}
                              for m in config.get("minis", []) if m.get("firmware_update")}
         self.kind = hello.get("kind") or "master"
@@ -138,6 +158,7 @@ class NetroniHub:
         self._update_hidden()
         self._notify()
         self.entry.async_create_background_task(self.hass, self.async_send_home(), "netroni home")
+        self._xpoe_ask_web_urls(again=True)  # its address may have changed while we were away
 
     @callback
     def _apply_renames(self, old: dict) -> None:
@@ -156,6 +177,45 @@ class NetroniHub:
             return await self.client.call("update/status")
         except CommandError:  # a Netroni service from before updates, or updates disabled
             return {}
+
+    async def _xpoe_found(self) -> list[dict]:
+        """The X-PoE switches the XP-Master has seen and not added, each with the reason. Never a login."""
+        try:
+            return list((await self.client.call("xpoe/found")).get("found") or [])
+        except CommandError:
+            return []
+
+    @callback
+    def _xpoe_ask_web_urls(self, again: bool = False) -> None:
+        """Ask xpoe/ports of each online X-PoE switch whose settings page is not known yet (again: of
+        every one), in the background: its web_url becomes the device page's link."""
+        if not self.has_xpoe:
+            return
+        for mini in self.config.get("minis", []):
+            uid = mini["uid"]
+            if not self.is_xpoe(mini) or not mini.get("online") or uid in self._xpoe_asking:
+                continue
+            if again or uid not in self.xpoe_web_urls:
+                self._xpoe_asking.add(uid)
+                self.entry.async_create_background_task(self.hass, self._xpoe_web_url(uid), "netroni xpoe page")
+
+    async def _xpoe_web_url(self, uid: str) -> None:
+        try:
+            result = await self.client.call("xpoe/ports", uid=uid)
+        except (CannotConnect, CommandError) as err:  # an older service, offline meanwhile: the next time
+            _LOGGER.debug("X-PoE switch %s: its settings page is not known: %s", uid, err)
+            return
+        finally:
+            self._xpoe_asking.discard(uid)
+        url = (result or {}).get("web_url")
+        if isinstance(url, str) and url.startswith("https://"):
+            self.async_set_xpoe_web_url(uid, url)
+
+    @callback
+    def async_set_xpoe_web_url(self, uid: str, url: str) -> None:
+        if self.xpoe_web_urls.get(uid) != url:
+            self.xpoe_web_urls[uid] = url
+            self._update_devices()
 
     async def _group_states(self) -> dict:
         """The groups' states. Only a Netroni service from before groups has none; any other error is
@@ -191,6 +251,22 @@ class NetroniHub:
             None,
         )
 
+    # An X-PoE switch is one of the XP-Master's minis, with a "product" and a "features" list. All of
+    # it only from an XP-Master that says the feature "xpoe": any other is treated exactly as before.
+
+    @property
+    def has_xpoe(self) -> bool:
+        return FEATURE_XPOE in self.features
+
+    def is_xpoe(self, mini: dict | None) -> bool:
+        return self.has_xpoe and bool(mini) and mini.get("product") == PRODUCT_X_POE
+
+    def mini_can(self, mini: dict | None, feature: str) -> bool:
+        """Whether this mini offers a setting or entity. One WITH a "features" list offers only what is
+        named there; one WITHOUT (every XP-Mini) does everything."""
+        features = mini.get("features") if self.has_xpoe and mini else None
+        return features is None or feature in features
+
     def mini_online(self, uid: str) -> bool:
         mini = self.mini(uid)
         return bool(mini) and mini.get("online", True)
@@ -206,13 +282,23 @@ class NetroniHub:
         ids.update(f"{prefix}group/{group['id']}" for group in self.config.get("groups", []))
         ids.update(f"{prefix}scene/{scene['id']}" for scene in self.config.get("scenes", []))
         for mini in self.config.get("minis", []):
-            ids.update(
-                f"{prefix}{mini['uid']}/{port}/identify" for port in range(1, PORTS_PER_MINI + 1)
-            )
-            ids.add(f"{prefix}{mini['uid']}/port_identified")
-            ids.add(f"{prefix}{mini['uid']}/restart")
-            ids.add(f"{prefix}{mini['uid']}/firmware")
+            if self.mini_can(mini, "identify"):
+                ids.update(
+                    f"{prefix}{mini['uid']}/{port}/identify" for port in range(1, PORTS_PER_MINI + 1)
+                )
+            if self.mini_can(mini, "port_identified"):  # no name the XP-Master lists: an XP-Mini only
+                ids.add(f"{prefix}{mini['uid']}/port_identified")
+            if self.mini_can(mini, "restart"):
+                ids.add(f"{prefix}{mini['uid']}/restart")
+            if self.mini_can(mini, "firmware_update"):
+                ids.add(f"{prefix}{mini['uid']}/firmware")
             ids.add(f"{prefix}{mini['uid']}/connection")
+            if self.is_xpoe(mini):  # a switch's lights: what is connected, and the power it takes
+                for light in self.mini_lights(mini["uid"]):
+                    if self.mini_can(mini, "power"):
+                        ids.add(f"{prefix}{light['id']}/power")
+                    if self.mini_can(mini, "load"):
+                        ids.add(f"{prefix}{light['id']}/load")
         for pack in self.config.get("packs", []):
             ids.update(f"{prefix}{pack['uid']}/input{i['input']}" for i in pack.get("inputs", []))
             ids.add(f"{prefix}{pack['uid']}/firmware")
@@ -307,7 +393,13 @@ class NetroniHub:
                 mini["online"] = bool(data.get("online"))
                 self.async_update_offline_issues()
                 self._notify()
+                if mini["online"]:
+                    self._xpoe_ask_web_urls()  # a switch that was offline when we connected
             # An XP-Mini new to the configuration arrives with config_changed.
+        elif event == "xpoe_found":
+            if self.has_xpoe:
+                self.xpoe_found = list(data.get("found") or [])
+                self._notify()
         elif event == "mini_update_status":
             self.mini_updates[data.get("uid", "")] = data
             self._notify()
@@ -417,6 +509,7 @@ class NetroniHub:
         self._update_devices()
         self._update_hidden()
         self._notify()
+        self._xpoe_ask_web_urls()  # a switch just added
 
     @callback
     def _update_devices(self) -> None:
@@ -436,6 +529,9 @@ class NetroniHub:
             firmware = mini.get("firmware") or device.sw_version
             if device.serial_number != serial or device.sw_version != firmware:
                 dev_reg.async_update_device(device.id, serial_number=serial, sw_version=firmware)
+            page = self.xpoe_web_urls.get(mini["uid"]) if self.is_xpoe(mini) else None
+            if page and device.configuration_url != page:  # "Visit": the switch's own settings page
+                dev_reg.async_update_device(device.id, configuration_url=page)
         for pack in self.config.get("packs", []):  # the same for X-Packs; offline: the last one known
             device = devices.get(pack["uid"])
             if device is None:
@@ -506,7 +602,8 @@ class NetroniHub:
         And one per new XP-Mini that may replace an offline one, until that is answered."""
         issue_reg = ir.async_get(self.hass)
         minis = self.config.get("minis", [])
-        offline = {mini["uid"]: mini for mini in minis if not mini.get("online", True)}
+        switches = {mini["uid"]: mini for mini in minis if self.is_xpoe(mini)}  # theirs are further down
+        offline = {mini["uid"]: mini for mini in minis if not mini.get("online", True) and mini["uid"] not in switches}
         candidates = {m["uid"]: m for m in minis if m.get("replace_candidate") and m.get("online", True)} if offline else {}
         packs = self.config.get("packs", [])
         packs_offline = {p["uid"]: p for p in packs if not p.get("online", True)}
@@ -514,9 +611,18 @@ class NetroniHub:
                            if packs_offline else {})
         # Until each button is set up again, or "Got it"; while it may be a replacement, that question comes first.
         packs_cleared = {p["uid"]: p for p in packs if p.get("cleared") and p["uid"] not in pack_candidates}
+        # An X-PoE switch: what someone must do about it (its "problem"), or just that it is offline.
+        xpoe_issues: dict[str, tuple[str, dict]] = {}
+        for uid, mini in switches.items():
+            problem = (mini.get("xpoe") or {}).get("problem")
+            kind = problem if problem in XPOE_ISSUE_KINDS else None if mini.get("online", True) else "offline"
+            if kind:
+                xpoe_issues[f"{XPOE_ISSUE}{kind}_{uid}"] = (kind, mini)
         for domain, issue_id in list(issue_reg.issues):
             if domain != DOMAIN:
                 continue
+            if issue_id.startswith(XPOE_ISSUE) and issue_id not in xpoe_issues:
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
             if issue_id.startswith(OFFLINE_ISSUE) and issue_id.removeprefix(OFFLINE_ISSUE) not in offline:
                 ir.async_delete_issue(self.hass, DOMAIN, issue_id)
             if issue_id.startswith(REPLACE_ISSUE) and issue_id.removeprefix(REPLACE_ISSUE) not in candidates:
@@ -550,6 +656,18 @@ class NetroniHub:
                 translation_key="mini_offline",
                 translation_placeholders={"name": mini["name"], "uid": uid},
                 data={"entry_id": self.entry.entry_id, "uid": uid},
+            )
+        for issue_id, (kind, mini) in xpoe_issues.items():
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue_id,
+                is_fixable=kind != "address",  # another switch at its address: nothing to confirm here
+                is_persistent=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=f"xpoe_{kind}",
+                translation_placeholders={"name": mini["name"], "host": (mini.get("xpoe") or {}).get("host") or mini["uid"]},
+                data={"entry_id": self.entry.entry_id, "uid": mini["uid"], "kind": f"xpoe_{kind}"},
             )
         for uid, pack in pack_candidates.items():
             ir.async_create_issue(
@@ -610,7 +728,11 @@ class NetroniHub:
         for device in dr.async_entries_for_config_entry(dev_reg, self.entry.entry_id):
             uids = {ident[1] for ident in device.identifiers if ident[0] == DOMAIN}
             if uids and not uids & known:
-                dev_reg.async_remove_device(device.id)
+                if len(device.config_entries) > 1:
+                    # An X-PoE switch that another integration knows too (by its MAC): only ours goes.
+                    dev_reg.async_update_device(device.id, remove_config_entry_id=self.entry.entry_id)
+                else:
+                    dev_reg.async_remove_device(device.id)
 
 
 def _structure(config: dict) -> tuple:

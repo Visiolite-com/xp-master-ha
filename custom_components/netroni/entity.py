@@ -6,11 +6,11 @@ from urllib.parse import quote
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo, format_mac
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN, MANUFACTURER
+from .const import DOMAIN, MANUFACTURER, XPOE_MANUFACTURER, XPOE_MODEL
 from .hub import NetroniHub
 from .panel import PANEL_URL_PATH
 
@@ -24,6 +24,9 @@ class NetroniEntity(Entity):
         self.mini_uid = mini_uid
         self._attr_unique_id = f"{hub.entity_prefix}_{key}"
         mini = hub.mini(mini_uid) or {}
+        if hub.is_xpoe(mini):
+            self._attr_device_info = xpoe_device_info(hub, mini)
+            return
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, mini_uid)},
             manufacturer=MANUFACTURER,
@@ -43,6 +46,31 @@ class NetroniEntity(Entity):
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self.hub.async_add_listener(self.async_write_ha_state))
+
+
+def xpoe_device_info(hub: NetroniHub, mini: dict) -> DeviceInfo:
+    """An X-PoE switch's device: Amatis' product, reached through the XP-Master. Its MAC is a
+    connection, so Home Assistant knows it as the same device another integration sees on the network.
+    Its link ("Visit") is the switch's own settings page once the hub has read it (xpoe/ports' web_url,
+    hub.xpoe_web_urls; hub._update_devices sets it then), the Netroni panel until then."""
+    xpoe = mini.get("xpoe") or {}
+    info = DeviceInfo(
+        identifiers={(DOMAIN, mini["uid"])},
+        manufacturer=XPOE_MANUFACTURER,
+        model=XPOE_MODEL,
+        name=mini.get("name") or XPOE_MODEL,
+        serial_number=mini.get("hardware_uid") or mini["uid"],  # as hub._update_devices keeps it
+        configuration_url=hub.xpoe_web_urls.get(mini["uid"])
+        or f"homeassistant://{PANEL_URL_PATH}?mini={quote(mini['uid'])}",
+        sw_version=xpoe.get("firmware") or mini.get("firmware"),
+        via_device_id=hub.master_device_id,
+    )
+    if xpoe.get("model"):
+        info["model_id"] = xpoe["model"]
+    mac = xpoe.get("mac") or ""
+    if len(mac) == 12:
+        info["connections"] = {(CONNECTION_NETWORK_MAC, format_mac(mac))}
+    return info
 
 
 @callback

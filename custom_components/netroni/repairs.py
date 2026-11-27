@@ -1,7 +1,6 @@
 """Repairs: an offline XP-Mini (the fix removes it from the XP-Master when it was taken away), and a
 new XP-Mini found while another is offline (the fix makes it that one's replacement, or confirms it
-is a new XP-Mini). The same two for X-Packs (xp-master docs/x-packs.md), and one for an X-Pack whose
-buttons were cleared because it came from another installation (the fix is "Got it")."""
+is a new XP-Mini). The same two for X-Packs (xp-master docs/x-packs.md)."""
 from __future__ import annotations
 
 from typing import Any
@@ -14,7 +13,15 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
-from homeassistant.helpers.selector import SelectOptionDict, SelectSelector, SelectSelectorConfig, SelectSelectorMode
+from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from .backup import RESTORE_ISSUE, async_read_backup
 from .client import NetroniError, async_entry_token, client_for_entry, user_message
@@ -36,6 +43,11 @@ async def async_create_fix_flow(hass: HomeAssistant, issue_id: str, data: dict[s
         return RemoveOfflinePackFlow(data or {})
     if (data or {}).get("kind") == "pack_cleared":
         return PackClearedFlow(data or {})
+    if (data or {}).get("kind") == "xpoe_certificate":
+        return XpoeTrustFlow(data or {})
+    if (data or {}).get("kind") == "xpoe_login":
+        return XpoeLoginFlow(data or {})
+    # "xpoe_offline": as an offline XP-Mini, with its own texts (the issue's translation key)
     return RemoveOfflineMiniFlow(data or {})
 
 
@@ -256,6 +268,86 @@ class RemoveOfflinePackFlow(_PackFlow):
             return self.async_create_entry(data={})
         return self.async_show_form(step_id="confirm", data_schema=vol.Schema({}), description_placeholders={
             "name": pack_name(pack), "uid": pack.get("hardware_uid") or self._uid})
+
+
+class _XpoeFlow(RepairsFlow):
+    """An X-PoE switch that is offline for a reason someone must act on (its "problem")."""
+
+    problem = ""
+
+    def __init__(self, data: dict[str, Any]) -> None:
+        self._entry_id = data.get("entry_id", "")
+        self._uid = data.get("uid", "")
+
+    def _hub(self):
+        entry = self.hass.config_entries.async_get_entry(self._entry_id)
+        return entry.runtime_data if entry is not None and entry.state is ConfigEntryState.LOADED else None
+
+    def _switch(self, hub) -> dict | None:
+        """The switch while it still has this problem; None: solved meanwhile, or removed."""
+        mini = hub.mini(self._uid)
+        return mini if mini is not None and (mini.get("xpoe") or {}).get("problem") == self.problem else None
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        return await self.async_step_confirm()
+
+
+class XpoeTrustFlow(_XpoeFlow):
+    """The switch shows another certificate than the one the XP-Master knows: trust the new one."""
+
+    problem = "certificate"
+
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        hub = self._hub()
+        if hub is None:
+            return self.async_abort(reason="not_loaded")
+        mini = self._switch(hub)
+        if mini is None:
+            return self.async_abort(reason="resolved")
+        if user_input is not None:
+            try:
+                await hub.client.call("mini/xpoe_trust", uid=self._uid)
+            except NetroniError as err:
+                return self.async_abort(reason="trust_failed", description_placeholders={"error": user_message(err)})
+            return self.async_create_entry(data={})
+        return self.async_show_form(
+            step_id="confirm", data_schema=vol.Schema({}), description_placeholders={"name": mini["name"]}
+        )
+
+
+class XpoeLoginFlow(_XpoeFlow):
+    """The switch's login was changed: enter the new one. It goes to the XP-Master in the one command
+    and is kept nowhere here; the form comes back empty when the switch refuses it."""
+
+    problem = "login"
+
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        hub = self._hub()
+        if hub is None:
+            return self.async_abort(reason="not_loaded")
+        mini = self._switch(hub)
+        if mini is None:
+            return self.async_abort(reason="resolved")
+        errors: dict[str, str] = {}
+        placeholders = {"name": mini["name"], "error": ""}
+        if user_input is not None:
+            login = {key: user_input[key] for key in ("username", "password") if user_input.get(key)}
+            try:
+                await hub.client.call("mini/xpoe_login", uid=self._uid, **login)
+            except NetroniError as err:
+                errors["base"] = "login_failed"
+                placeholders["error"] = user_message(err)
+            else:
+                return self.async_create_entry(data={})
+        schema = vol.Schema(
+            {
+                vol.Optional("username"): TextSelector(TextSelectorConfig(autocomplete="off")),
+                vol.Optional("password"): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="off")),
+            }
+        )
+        return self.async_show_form(
+            step_id="confirm", data_schema=schema, errors=errors, description_placeholders=placeholders
+        )
 
 
 class PackClearedFlow(_PackFlow):

@@ -674,7 +674,11 @@ class NetroniCircadian extends HTMLElement {
     const mine = new Set(["lights", "groups", "scenes"].flatMap((kind) => (p[kind] || []).map((id) => `${kind}:${id}`)));
     const why = (value) => (owner.has(value) ? `follows ${owner.get(value)}` : "");
     return [
-      ...(m.lights || []).filter((l) => p.dimming || l.kind === "tunable_white").map((l) => ({ value: `lights:${l.id}`, label: `Light · ${l.name || l.default_name}` })),
+      // not a light of an X-PoE switch: its features list (an XP-Mini has none) doesn't name circadian yet
+      ...(m.lights || []).filter((l) => p.dimming || l.kind === "tunable_white").filter((l) => {
+        const features = (m.minis || []).find((mini) => mini.uid === l.mini_uid)?.features;
+        return !features || features.includes("circadian");
+      }).map((l) => ({ value: `lights:${l.id}`, label: `Light · ${l.name || l.default_name}` })),
       ...(m.groups || []).map((g) => ({ value: `groups:${g.id}`, label: `Group · ${g.name}` })),
       ...(m.scenes || []).map((s) => ({ value: `scenes:${s.id}`, label: `Scene · ${s.name}` })),
     ].filter((o) => !mine.has(o.value)).map((o) => ({ ...o, why: why(o.value) }));

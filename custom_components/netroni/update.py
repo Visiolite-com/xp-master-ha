@@ -40,7 +40,9 @@ async def async_setup_entry(
         hub,
         async_add_entities,
         lambda config: {
-            f"{m['uid']}/firmware": (lambda uid=m["uid"]: XpMiniUpdate(hub, uid)) for m in config.get("minis", [])
+            f"{m['uid']}/firmware": (lambda uid=m["uid"]: XpMiniUpdate(hub, uid))
+            for m in config.get("minis", [])
+            if hub.mini_can(m, "firmware_update")  # an X-PoE switch updates itself
         },
     )
     async_track(

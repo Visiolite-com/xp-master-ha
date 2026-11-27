@@ -84,6 +84,10 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_knx_scan,
         ws_knx_fill,
         ws_knx_clear,
+        ws_xpoe_add,
+        ws_xpoe_trust,
+        ws_xpoe_login,
+        ws_xpoe_ports,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -331,6 +335,12 @@ def _overview(hass: HomeAssistant) -> dict:
                     "area": area_name(device.area_id) if device else None,
                 }
             )
+            if hub.has_xpoe and mini.get("features") is not None:
+                # What it offers of an XP-Mini's settings: the panel hides the rest. An XP-Mini has no list.
+                minis[-1]["features"] = list(mini["features"])
+            if hub.is_xpoe(mini):
+                xpoe = mini.get("xpoe") or {}
+                minis[-1]["xpoe"] = {key: xpoe.get(key) for key in ("host", "mac", "firmware", "model", "trusted", "problem")}
         lights = []
         for light in hub.config.get("lights", []):
             entity_id = ent_reg.async_get_entity_id("light", DOMAIN, f"{hub.entity_prefix}_{light['id']}")
@@ -413,6 +423,9 @@ def _overview(hass: HomeAssistant) -> dict:
                 "scenes": scenes,
                 # an XP-Master or XP-Bridge from before scenes has none in its configuration
                 "scenes_supported": "scenes" in hub.config,
+                # X-PoE switches: only an XP-Master that knows them has these two keys. The switches it
+                # has seen and not added: {mac, host, address, reason} each.
+                **({"xpoe": True, "xpoe_found": hub.xpoe_found} if hub.has_xpoe else {}),
                 "packs": [
                     {
                         **pack,
@@ -1217,6 +1230,104 @@ async def ws_knx_clear(hass: HomeAssistant, connection: websocket_api.ActiveConn
 
 
 # --- remote access: Home Assistants elsewhere on the LAN, paired with this XP-Master ---
+
+
+# --- X-PoE switches (xp-master docs/x-poe.md) ---------------------------------------------------
+# A login typed in the panel goes into the one command to the XP-Master and nowhere else: this
+# integration does not keep it, does not log it and never sends it back, and the XP-Master's sentences
+# never repeat it. (Home Assistant itself writes incoming WebSocket messages to its log while debug
+# logging is on for homeassistant.components.websocket_api, as for the MQTT password above.)
+
+_XPOE_LOGIN = {
+    vol.Optional("username"): vol.All(str, vol.Length(max=200)),
+    vol.Optional("password"): vol.All(str, vol.Length(max=200)),
+}
+
+
+def _xpoe_login(msg: dict) -> dict:
+    """The login as typed; an empty field is left out (neither given: the switch's default login)."""
+    return {key: msg[key] for key in ("username", "password") if msg.get(key)}
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "netroni/xpoe_add",
+        vol.Required("entry_id"): str,
+        vol.Optional("mac"): vol.All(str, vol.Length(max=32)),
+        vol.Optional("address"): vol.All(str, vol.Length(max=253)),
+        **_XPOE_LOGIN,
+    }
+)
+@websocket_api.async_response
+async def ws_xpoe_add(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Add an X-PoE switch: one the XP-Master has seen (mac), or one at an address typed in (an IPv4
+    address, or a host name). -> {uid, name, online}."""
+    target: dict[str, str] = {}
+    address = (msg.get("address") or "").strip()
+    if msg.get("mac"):
+        target["mac"] = msg["mac"]
+    elif address:
+        ipv4 = address.count(".") == 3 and all(part.isdigit() for part in address.split("."))
+        target["address" if ipv4 else "host"] = address
+    else:
+        connection.send_error(msg["id"], "invalid_format", "Enter the switch's IP address or its name on the network.")
+        return
+    try:
+        result = await _hub(hass, msg["entry_id"]).client.call("xpoe/add", **target, **_xpoe_login(msg))
+    except NetroniError as err:
+        _error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], result or {})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): "netroni/xpoe_trust", vol.Required("entry_id"): str, vol.Required("uid"): str}
+)
+@websocket_api.async_response
+async def ws_xpoe_trust(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Accept the changed certificate an X-PoE switch shows. -> {online, problem?}."""
+    await _mini_command(connection, msg, _hub(hass, msg["entry_id"]), "mini/xpoe_trust", uid=msg["uid"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "netroni/xpoe_login",
+        vol.Required("entry_id"): str,
+        vol.Required("uid"): str,
+        **_XPOE_LOGIN,
+    }
+)
+@websocket_api.async_response
+async def ws_xpoe_login(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """The new login of an X-PoE switch whose login was changed: the XP-Master tries it and keeps it
+    only when the switch takes it. Neither field given: the default login again. -> {online, problem?}."""
+    await _mini_command(connection, msg, _hub(hass, msg["entry_id"]), "mini/xpoe_login", uid=msg["uid"],
+                        **_xpoe_login(msg))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "netroni/xpoe_ports", vol.Required("entry_id"): str, vol.Required("uid"): str}
+)
+@websocket_api.async_response
+async def ws_xpoe_ports(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """An X-PoE switch's port settings, read from it (read only): {uid, web_url?, channels, load_types}.
+    Everyone may look; web_url (the switch's own settings page, with its address) only for admins."""
+    hub = _hub(hass, msg["entry_id"])
+    try:
+        result = await hub.client.call("xpoe/ports", uid=msg["uid"])
+    except NetroniError as err:
+        _error(connection, msg["id"], err)
+        return
+    result = dict(result or {})
+    url = result.pop("web_url", None)
+    if isinstance(url, str) and url.startswith("https://"):
+        hub.async_set_xpoe_web_url(msg["uid"], url)  # the device page's link follows what was read
+        if connection.user.is_admin:
+            result["web_url"] = url
+    connection.send_result(msg["id"], result)
 
 
 def _remote_view(status: dict, admin: bool) -> dict:

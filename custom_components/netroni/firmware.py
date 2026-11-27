@@ -44,6 +44,8 @@ def pack_release(hub: NetroniHub) -> dict:
 
 def mini_update_available(hub: NetroniHub, mini: dict) -> str | None:
     """The newer XP-Mini firmware this XP-Mini can take over Data 2, or None (the entity and the panel)."""
+    if not hub.mini_can(mini, "firmware_update"):  # an X-PoE switch: its firmware is not ours
+        return None
     release = mini_release(hub).get("release")
     firmware = mini.get("firmware")
     if release and for_board(mini_release(hub), mini) and _version(release) > _version(firmware) and _version(firmware) >= MINI_OVER_DATA2:

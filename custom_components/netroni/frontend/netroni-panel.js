@@ -24,6 +24,122 @@ const RAMP_UP = "M2 17H7.4L15.4 5H22V7.4H16.6L8.6 19.4H2Z";
 const RAMP_DOWN = "M2 5H8.6L16.6 17H22V19.4H15.4L7.4 7.4H2Z";
 // Circadian lighting: the apps' icon (Material "wb_twilight"), as one path
 const SUN_PATH = "M11 4h2v3h-2zM2 18h20v2H2zM5 16h14c0-3.87-3.13-7-7-7S5 12.13 5 16zM16.96 8.66l2.12-2.12 1.41 1.41-2.12 2.13zM3.54 7.92l1.42-1.41 2.12 2.12-1.42 1.42z";
+// assets/x-poe.svg: the X-PoE switch, the user's drawing as it is: its light lime green tile and the dark
+// drawing on it. Drawn here and not through the icon set, so it never depends on a cached netroni-icons.js.
+const X_POE =
+  "M390.3,193.1c0.3,2.3,0.1,4.5-0.5,6.7l-8.9,27.9c-10,30.7-20,61.3-30,92c-1.4,4.4-6.7,8.2-11.3,8.2 c-58.2,0-116.4" +
+  ",0-174.6,0c-44,0-87.9-0.1-131.7-0.2c-1,0-2.4-0.4-3.1-1c-3.5-2.4-6.1-5.4-6-10c0-0.2,0-0.5,0-0.8 c-4.4-33.7-8.8-" +
+  "67.3-13.2-101c-0.1-1.3,0-2.7,0.5-3.9c5.3-12.6,10.5-25,15.9-37.5c9.3-21.9,18.8-43.8,28-65.7c1.3-3,3-5.4,6-6.8 c" +
+  "2.3-1.1,4.3-2.4,7.1-2.4c98.5,0.1,197,0.1,295.5,0c5,0,9.7,0.4,13.4,4.2l0.1,0.1c2.4,1,3.1,3,3.3,5.5c1.3,14.4,2.7" +
+  ",28.7,3.9,43 L390.3,193.1z M20.6,216.2c-3.2,0-3.2,0-2.8,3.1c3.8,29,7.6,58,11.4,86.9c0.3,3.1,0.8,6.3,1.2,9.4c0." +
+  "3,2.5,0.4,2.6,3,2.6 c20.8,0,41.6,0.1,62.5,0.1c81,0.1,161.9,0.2,243,0.4c2.8,0,2.9-0.2,2.7-3c-2-23.2-4-46.5-6-69" +
+  ".6c-0.8-9.2-1.6-18.6-2.4-27.8 c-0.1-1.7-1-2.1-2.6-2.1c-28.4,0-57,0-85.4,0c-23.4,0-46.7,0-70,0c0-0.1,0-0.1,0,0C" +
+  "123.6,216.2,72,216.2,20.6,216.2z M376.5,121.6 c-0.2-3.8-0.8-7.4-1.6-11.2c-12.1,31.8-24.4,63.6-36.5,95.4c-0.3,0" +
+  "-0.4,0.1-0.5,0c-3.1-2.8-6.8-2.9-10.7-2.9 c-96.2,0-192.3,0-288.5,0c-4.9,0-9.8,0-14.7,0c-3.4,0-3.8,0.2-4.7,4.1c0" +
+  ".8,0,1.4,0,2,0c53.7,0,107.2,0,160.9,0 c49.3,0,98.6,0,147.9,0c4.3,0,8.6,4,8.9,8.2c2.3,25.3,4.4,50.7,6.7,76c0.6," +
+  "7.4,1.3,14.7,1.9,22.5c1.5-4.6,3-8.8,4.3-13 c1.3-4.5,2.3-9.1,3.6-13.5c6.1-19,21.1-66,28.1-87.7c0.8-2.3,1-4.5,0." +
+  "6-6.8l-4.3-31.3L376.5,121.6z M55.4,193.2 c1.2,0.8,2.4-0.1,3.2-2.3c6.7-16.4,13.2-32.8,20-49.2c4.6-11.2,9.3-22.2" +
+  ",14-33.3c0.9-1.8,0.4-2.7-1.6-2.7l-9.2,0.2 c-1.4-0.6-2.8,0-3.4,1.6c-7.3,17.8-14.5,35.7-21.8,53.6c-3.8,9.1-7.5,1" +
+  "8.2-11.3,27.4c-0.4,1-0.8,2-1.3,3.3c0.5,0.5,1,1.3,1.5,1.4 L55.4,193.2z M266.9,194.5c0.6-0.8,1.4-1.5,1.7-2.4c2.5" +
+  "-6.4,4.9-12.9,7.3-19.3c7.9-21.4,15.9-42.7,23.8-64.1 c0.3-0.9,1.3-1.8-0.2-2.6l-11.8-0.2c-1.2-0.1-1.8,0.8-2.3,1." +
+  "9c-4,10.6-7.9,21.1-11.9,31.8c-6.2,16.7-12.6,33.6-18.9,50.3 c-0.2,0.5-0.6,1.1-0.5,1.6c0.1,0.8,0.3,1.9,0.9,2.1L2" +
+  "66.9,194.5z M67.8,107.9c-5.4,12.9-10.6,25.9-15.9,38.8 C46,161.1,40.1,175.6,34.2,190c-0.4,1.2-1.4,2.6,0.4,3.4c1" +
+  ".3,0.6,2.5-0.1,3.2-2c11.1-27,22.1-54.2,33.2-81.2 c0.3-0.6,0.5-1.2,0.8-1.8c0.5-1.7,0.1-2.4-2.4-2.4C69.1,106.4,6" +
+  "8.3,107,67.8,107.9z M266.1,106c-0.3,0.3-1.2,1-1.5,1.8 c-3.8,9.8-7.5,19.6-11.3,29.4c-6.5,17.2-13,34.2-19.5,51.4" +
+  "c-0.3,0.8-0.6,1.6-1,2.5c-0.4,1.2-0.2,2.3,1,2.5h10.5 c0.6,0.2,1.7-0.1,2.4-0.5c0.5-0.3,0.8-1.2,1-1.8c7.2-18.8,14" +
+  ".3-37.7,21.4-56.4c3.3-8.8,6.7-17.6,10-26.4c0.6-1.7,0.3-2.4-1.7-2.4 L266.1,106z M76.3,193.2c0.6,0.3,1.7-0.2,2.5" +
+  "-0.6c0.4-0.3,0.6-1.2,0.9-1.7c11.2-27.4,22.3-54.8,33.5-82.2c0.8-1.9,0.3-2.6-2.4-2.5 h-10.2c-0.3,0.3-1.2,0.9-1.5" +
+  ",1.6c-7.5,18-14.9,36.2-22.3,54.2c-3.9,9.6-7.7,19.1-11.6,28.7c-0.4,1.1-0.5,2.1,0.8,2.7L76.3,193.2z M308.9,106.4" +
+  "c-1.4-0.2-1.8,1-2.3,2.1c-2.9,7.7-5.7,15.3-8.6,23.1c-7.2,19.4-14.5,38.8-21.7,58.3c-0.3,0.6-0.5,1.3-0.8,1.9 c-0." +
+  "4,1.2-0.2,2.1,1,2.6l10.5-0.1c0.8,0.2,1.8-0.3,2.5-0.8c0.4-0.3,0.5-1.1,0.8-1.7c8.2-21.9,16.3-43.8,24.5-65.7 c2.3" +
+  "-5.9,4.4-11.7,6.5-17.6c0.6-1.8,0.1-2.6-2.5-2.5L308.9,106.4z M160.2,193.5c1.2,0.5,2.1,0.1,2.7-1.1c1.1-2.6,2-5.3" +
+  ",3.1-7.8 c8.8-22.5,17.7-45.2,26.5-67.7c1.1-2.8,2.3-5.6,3.3-8.5c0.6-1.6,0.2-2.3-1.7-2.3l-10.6-0.1c-0.3,0.4-1.3," +
+  "1-1.6,1.8 c-9.8,24.5-19.4,48.9-29.2,73.4c-1.2,3-2.5,6-3.6,9c-0.4,1.3-0.9,2.6,0.8,3.2H160.2z M121.2,106c-0.3,0." +
+  "4-1.3,1.1-1.6,1.9 c-4.5,11.1-9,22.1-13.5,33.2c-6.5,16.1-13,32.2-19.5,48.3c-0.2,0.5-0.6,1.1-0.5,1.6c0.2,0.9,0.5" +
+  ",2.1,1,2.3l10.5,0.1 c0.8,0.1,2-0.4,2.5-1.1c1-1.5,1.6-3.3,2.3-5c10.2-25.3,20.4-50.7,30.6-76c0.6-1.5,1.2-2.9,1.7" +
+  "-4.5L121.2,106z M181.2,193.4 c0.8,0.1,1.9-0.3,2.6-0.9c0.5-0.5,0.8-1.5,1.1-2.4c7.8-20.3,15.8-40.6,23.6-60.8c2.8" +
+  "-7,5.6-14,8.3-20.9c0.5-1.6,0.1-2.4-1.8-2.4 l-12.8,0.1c-4.9,12.6-9.8,27.3-14.7,39.8c-5.7,14.7-11.5,29.5-17.3,44" +
+  ".2c-0.4,1.1-1.1,2.1,0.1,3.1L181.2,193.4z M139.1,193.4 c1.4,0.6,2.4-0.1,3.3-2.5c9.8-24.7,19.6-49.3,29.4-73.9c1." +
+  "1-2.8,2.3-5.6,3.3-8.5c0.8-1.8,0.3-2.4-2.3-2.4h-9.8 c-1.3-0.2-1.8,0.6-2.4,1.9c-7.6,19.2-15.3,38.4-23,57.6c-3.1," +
+  "7.9-6.3,16-9.6,23.9c-0.9,2.3-0.8,3.4,0.6,3.9L139.1,193.4z M225.3,105.9c-1.2,0-1.8,0.9-2.3,2.1c-4.2,10.7-8.5,21" +
+  ".5-12.7,32.3c-6.3,16.2-12.6,32.4-18.9,48.6c-0.2,0.6-0.5,1.3-0.8,1.9 c-0.4,1.2-0.3,2.1,0.9,2.6l10.6,0.1c2,0.8,2" +
+  ".6-1.1,3.1-2.5c8.4-21.6,16.6-43,25-64.6c2.4-6,4.7-12.1,7.1-18.1 c0.8-1.8,0.3-2.4-2.4-2.3L225.3,105.9z M245.2,1" +
+  "06.2c-0.3,0.4-1.2,1.2-1.5,2c-4.6,11.9-9.1,23.7-13.7,35.6c-6,15.6-12,31.1-18,46.7 c-0.4,1.2-0.8,2.4,0.8,3l11.1," +
+  "0.1c0.9-0.1,2-0.6,2.4-1.4c1.4-3.3,2.6-6.7,3.9-10c8.6-22.3,17.1-44.8,25.6-67.1 c0.9-2.3,1.7-4.5,2.6-6.8c0.3-0.9" +
+  ",1.1-1.8-0.3-2.4L245.2,106.2z M142.5,106c-1.4-0.2-1.8,0.8-2.3,1.9c-4.7,11.7-9.3,23.4-14.1,35.1 c-6.3,15.7-12.6" +
+  ",31.4-18.9,47.1c-0.5,1.2-1,2.5,0.5,3.1l10.4,0.1c1.2,0.5,2.1,0.1,2.7-1.1c1.1-2.5,2-5.2,3.1-7.7 c9.1-22.8,18.2-4" +
+  "5.4,27.4-68c1.2-2.8,2.3-5.6,3.3-8.4c0.6-1.6,0.2-2.3-2.3-2.3L142.5,106z M329.3,194.4c0.9,0.1,1.9-0.3,2.6-0.9 c0" +
+  ".6-0.6,0.9-1.7,1.2-2.6c9.2-25.5,18.6-51.2,27.9-76.7c0.6-1.9,1.4-4,2.1-5.9c0.6-1.8,0.4-2.3-1.7-2.3l-10.9-0.1 c-" +
+  "0.3,0.3-1.3,0.9-1.6,1.7c-4.6,12.4-9.1,25-13.7,37.5c-5.6,15.1-11.1,30.4-16.6,45.5c-0.5,1.3-1.6,2.8,0.4,3.8H329." +
+  "3z M309,194.5 c0.8-0.2,1.7-0.9,2-1.6c1.8-4.7,3.6-9.4,5.4-14.3c8.4-22.8,16.6-45.4,25-68.1c0.3-0.6,0.5-1.3,0.8-1" +
+  ".9c0.6-1.9,0.3-2.3-2.4-2.3 l-9.7-0.2c-1.4-0.2-1.9,0.9-2.4,2.1c-5.8,15.9-11.7,31.8-17.6,47.6c-4.3,11.7-8.7,23.5" +
+  "-13.1,35.2c-0.2,0.5-0.5,1.4-0.3,1.9 c0.1,0.5,1,1.3,1.4,1.3L309,194.5z M175.6,223.9c15.2,0,30.5,0,45.8-0.1c21.4" +
+  ",0,42.6,0,63.9,0c2.5,0,4.3,1,5.3,3.2 c0.4,1.2,0.5,2.5,0.6,3.8c2.5,25.1,4.8,50.2,7.3,75.3c0.4,4.7-1.3,6.8-6.1,6" +
+  ".8c-18.6,0-37,0-55.6,0c-53.1,0-106.2,0-159.4,0 c-4.2,0-6-1.6-6.5-5.6c-3.3-25.8-6.5-51.5-9.9-77.3c-0.5-4,1.4-6." +
+  "1,5.4-6.1C102.7,223.9,139.2,223.9,175.6,223.9L175.6,223.9z M67.1,227.9c-2.1,0-2.4,0.2-2,2.4c3.1,24,6.2,48.2,9." +
+  "3,72.3c0.1,1.3,0.3,2.7,0.4,4c0.1,1.5,0.9,2.1,2.4,2.1c2.8,0,5.5,0,8.3,0 c68.4,0,136.6,0,205,0c4.1,0,4.1,0,3.6-4" +
+  ".3c-1.5-14.8-3-29.7-4.4-44.6c-1-9.8-1.8-19.5-2.8-29.3c-0.3-2.5-0.4-2.6-3-2.6 c-36,0-72,0-108.1,0C139.6,227.9,1" +
+  "03.4,227.9,67.1,227.9z M231.7,296.4c0.1,1.4-0.5,1.6-1.7,1.6c-2.5,0-5,0-7.7,0 c0.1,1.4,0.2,2.5,0.3,3.6c0.2,2.3-" +
+  "0.2,2.8-2.6,2.8c-6.5,0-13-0.1-19.5,0c-1.9,0-2.8-0.5-2.7-2.5c0.1-0.9-0.2-1.8-0.2-2.7 c0-1-0.4-1.4-1.5-1.4c-1.8," +
+  "0.1-3.8-0.1-5.7,0c-1.4,0.1-1.9-0.4-2-1.8c-0.5-5.5-1.2-11.1-1.7-16.5c-0.2-2.3-0.4-4.5-0.6-6.9 c14.6,0,28.8,0,43" +
+  ".2,0C230.1,280.7,230.8,288.6,231.7,296.4z M195.5,280.6c-0.1-1.5-0.1-2.9-0.4-4.2c-0.1-0.5-1.2-0.8-1.8-1.2 c-0.1" +
+  ",0.2-0.3,0.3-0.4,0.5c0.1,1.5,0.2,3.1,0.4,4.8C194.1,280.6,194.7,280.6,195.5,280.6z M200.6,276.5c-0.1-0.4-1.2-0." +
+  "6-2.3-1.2 c0.1,2,0.1,3.3,0.4,4.6c0.1,0.5,1.2,0.8,1.8,1.2c0.1-0.2,0.3-0.3,0.4-0.5C200.9,279.1,200.9,277.7,200.6" +
+  ",276.5z M221.8,280.7 c-0.1-1.7-0.3-3.3-0.4-5c-0.8,0-1.3,0-2.1,0c0.2,1.6,0.3,3.2,0.5,4.9C220.4,280.6,221,280.7," +
+  "221.8,280.7z M205.9,276.5 c-0.1-0.4-1.1-0.8-1.9-1.4c0,5.8,0,6.2,2.3,5.4C206.2,279.2,206.2,277.8,205.9,276.5z M" +
+  "216.2,277.2c-0.1-1.6-0.8-1.9-2.1-1.3 c0.1,1.1,0.2,2.1,0.2,3.2c0,1.6,0.8,1.9,2.3,1.4C216.5,279.3,216.4,278.3,21" +
+  "6.2,277.2z M208.9,275.8c0.2,1.6,0.3,3.1,0.4,4.8 c0.6,0,1.3,0,2,0c-0.1-1.6-0.2-3.2-0.4-4.8C210.3,275.8,209.8,27" +
+  "5.8,208.9,275.8z M80.6,272.7c13.5,0,27.2,0,40.7,0 c1.2,0,1.5,0.4,1.6,1.5c0.9,7.2,1.6,14.4,2.5,21.6c0,0.6,0.1,1" +
+  ".2,0.1,2.1c-3.2,0-6.1,0-9.2,0c0.1,1.5,0.2,2.6,0.3,3.8 c0.2,2.5-0.1,2.8-2.6,2.8c-5.6,0-11.2-0.1-16.7-0.1c-4.8,0" +
+  "-4.9,0.1-5.6-4.7c-0.2-1.6-0.9-1.8-2.3-1.8c-2.3,0.1-4.4,0-6.8,0 c-1.1-8.5-2-16.6-3.1-25C80.1,272.8,80.3,272.7,8" +
+  "0.6,272.7z M92.6,279.7c0,0.3,0.1,0.6,0.2,1c0.6,0,1.3,0,2.1,0 c-0.2-1.6-0.3-3.2-0.5-4.9c-0.8,0-1.4,0-2.4,0C92.3" +
+  ",277.2,92.4,278.5,92.6,279.7z M87,280.6c0.9,0,1.5,0,2.1,0 c-0.2-5.5-0.2-5.5-2.7-4.7C86.7,277.5,86.9,279,87,280" +
+  ".6z M115.3,280.6c-0.1-1.5-0.1-2.9-0.4-4.3c-0.1-0.3-1.2-0.5-1.9-0.9 C112.8,280.2,113.1,280.7,115.3,280.6z M98.1" +
+  ",279.6c0.1,1.4,0.9,1.4,2.1,1.1c-0.2-1.5-0.2-2.9-0.5-4.2c-0.1-0.4-1.1-0.6-2.1-1.2 C97.9,277.1,98,278.3,98.1,279" +
+  ".6z M108,275.8c-0.3,3.6,0.2,4.9,2,4.7C110.3,276.7,109.9,275.6,108,275.8z M103.1,275.9 c-0.2,4,0.1,4.8,2,4.6C10" +
+  "5.4,276.7,105,275.6,103.1,275.9z M120.5,262.3c-13.6,0.1-27.4,0.1-41,0.1c-1.2,0-1.4-0.5-1.5-1.5 c-0.5-4.8-1.2-9" +
+  ".8-1.8-14.6c-0.3-2.7-0.6-5.3-1-8.3c3,0,5.7,0,8.6,0c-0.2-1.6-0.2-3-0.4-4.3c-0.3-1.7,0.3-2,1.9-2 c6.5,0,13.1,0,1" +
+  "9.6,0c5.4,0.1,4.6-0.6,5.3,4.7c0,0.2,0,0.3,0,0.4c0,1.1,0.4,1.4,1.5,1.4c1.6,0,3.3,0.1,4.9,0c1.5-0.1,2,0.3,2.1,1." +
+  "8 c0.3,3.5,0.8,7.1,1.2,10.6c0.4,3.9,0.9,7.6,1.3,11.5C120.7,262.3,120.6,262.4,120.5,262.3z M98.8,239c-0.2-1.5-0" +
+  ".3-2.9-0.5-4.5 c-1.2,0-2.3,0-3.4,0C94.6,239.3,94.8,239.6,98.8,239z M87.1,234.6c0.2,1.5,0.3,2.9,0.4,4.5c1.1,0,2" +
+  ".1,0,3.3,0 C90.7,234.2,90.7,234.2,87.1,234.6z M102.8,239.1c1.2,0,2.1,0,3.2,0c-0.1-5.4,0-4.9-3.6-4.4C102.5,236." +
+  "2,102.7,237.6,102.8,239.1z M243.9,297.9c-1.4,0.1-1.9-0.3-2-1.7c-0.4-5.7-1.2-11.4-1.7-17.1c-0.2-2.1-0.3-4.2-0.5" +
+  "-6.3c0.5-0.1,0.6-0.2,0.9-0.2 c13.4,0,26.8,0,40.2,0c1.1,0,1.4,0.3,1.5,1.4c0.4,5.4,1,10.6,1.5,16c0.2,2.6,0.4,5.2" +
+  ",0.8,8c-3.1,0-6,0-9,0c0.1,1.6,0.2,3,0.3,4.4 c0.2,1.4-0.4,2-1.8,2c-7,0-13.8,0-20.8,0c-1.4,0-1.9-0.6-2-1.9c-0.1-" +
+  "1.4-0.3-2.9-0.5-4.5C248.2,298,246.1,297.9,243.9,297.9z M247.2,280.5c0.6,0.1,1.2,0.1,2.1,0.2c-0.2-1.6-0.2-3-0.5" +
+  "-4.4c-0.2-0.4-1.2-0.6-2.1-1.2C246.8,277.5,246.9,279,247.2,280.5z M254,276.9c0-1.5-0.8-1.6-1.9-1.2c-0.3,4,0.1,4" +
+  ".9,2.3,4.9C254.2,279.3,254.1,278.2,254,276.9z M274.3,277.1 c-0.1-1.4-0.8-1.7-2.1-1.2c0.1,1.3,0.1,2.6,0.4,3.9c0" +
+  ".1,0.4,0.9,0.8,1.4,1.2c0.2-0.2,0.3-0.3,0.5-0.5 C274.4,279.3,274.3,278.2,274.3,277.1z M257.3,275.8c-0.5,3.2,0.1" +
+  ",4.9,1.9,4.8C259.5,276.1,259.3,275.6,257.3,275.8z M269.3,280.6 c0.4-3.9,0-5-1.9-4.8C267.2,280.4,267.3,280.7,26" +
+  "9.3,280.6z M264.3,280.5c0.4-3.8-0.1-5.2-2-4.6 C262.4,280.7,262.4,280.7,264.3,280.5z M190.5,233.7c-0.3-1.6,0.3-" +
+  "1.9,1.8-1.9c6.4,0,12.9,0,19.3,0c4.9-0.1,4.9-0.1,5.6,4.8 c0,0.1,0,0.1,0,0.2c0,1.1,0.4,1.4,1.5,1.4c1.6,0,3.3,0.1" +
+  ",4.9,0c1.4-0.1,1.9,0.3,2,1.7c0.3,4.3,0.9,8.5,1.3,12.8 c0.3,3.1,0.6,6.3,1,9.6c-0.8,0-1.2,0.1-1.7,0.1c-13.3,0.1-" +
+  "26.6,0-39.9,0.1c-1.3,0-1.6-0.4-1.7-1.6c-0.4-5-1-10-1.5-15 c-0.2-2.5-0.4-4.9-0.8-7.6c2.9,0,5.6,0,8.5,0C190.6,23" +
+  "6.5,190.6,235.1,190.5,233.7z M206.1,238.7c-0.1-1.5-0.2-2.8-0.3-4.3 c-1.2,0-2.4,0-3.6,0c0.1,1.5,0.3,2.8,0.4,4.3" +
+  "C203.8,238.7,204.9,238.7,206.1,238.7z M194.4,234.4c0.2,1.5,0.3,2.9,0.5,4.4 c1.2,0,2.1,0,3.4,0c-0.1-1.5-0.3-2.9" +
+  "-0.4-4.4C196.7,234.4,195.7,234.4,194.4,234.4z M210.2,238.7c1.1,0,2,0,3,0 c0.3-4.5,0.1-4.7-3.5-4.2C209.8,236,21" +
+  "0,237.3,210.2,238.7z M133.7,272.6c13.5,0,26.9-0.1,40.5,0c0.4,0,1.2,0.8,1.3,1.3 c0.8,6.1,1.4,12.1,2,18.2c0.2,1." +
+  "8,0.3,3.6,0.5,5.7c-3.1,0-6,0-9,0c0.1,1.2,0.2,2.1,0.3,3.1c0.3,3.2,0.1,3.4-3,3.4 c-5.8,0-11.6-0.1-17.4-0.1c-4.4," +
+  "0.1-3.6,0.2-4.1-3.4c-0.1-0.4-0.2-0.9-0.2-1.3c0-1.4-0.6-1.6-1.9-1.6c-2.4,0.1-4.6,0-7,0 c-1-8.5-1.9-16.7-2.9-25C" +
+  "133.3,272.8,133.4,272.7,133.7,272.6z M139.9,275.8c0.1,1.4,0.1,2.8,0.4,4.2c0.1,0.4,1.2,0.6,2,1.1 C142.2,275.6,1" +
+  "42.2,275.6,139.9,275.8z M147.4,280.5c0.4-4,0-5-2-4.7C144.9,279.5,145.5,280.9,147.4,280.5z M150.7,275.7 c-0.6,3" +
+  ".3,0,5.2,1.9,4.8C152.8,276.3,152.5,275.7,150.7,275.7z M165.5,275.7c0.2,1.5,0.2,2.9,0.5,4.3c0.1,0.4,0.9,0.6,1.4" +
+  ",1 c0.2-0.1,0.3-0.2,0.5-0.3c-0.2-1.6-0.3-3.2-0.5-4.9C166.7,275.7,166.1,275.7,165.5,275.7z M157.7,280.5c0.4-3.3" +
+  "-0.2-4.8-2-4.7 C155.6,280.4,155.8,280.7,157.7,280.5z M162.5,280.6c0.5-3-0.1-4.9-1.9-4.8C160.6,280.4,160.7,280." +
+  "7,162.5,280.6z M244.5,233.7 c-0.2-1.6,0.2-2,1.8-2c6.3,0,12.6,0,18.9,0c6,0,4.8-0.4,5.4,4.7c0.1,1.2,0.5,1.8,1.8," +
+  "1.7c1.5-0.1,3.1,0.1,4.7,0 c1.4-0.1,1.9,0.4,2,1.8c0.3,5.2,1,10.2,1.4,15.2c0.2,2.4,0.3,4.6,0.5,7.1c-0.9,0-1.3,0." +
+  "1-1.8,0.1c-13.1,0.1-26.2,0.1-39.3,0.1 c-1.2,0-1.6-0.4-1.7-1.6c-0.5-5.4-1.1-10.6-1.6-16c-0.2-2-0.4-4.2-0.6-6.7c" +
+  "3,0,5.7,0,8.7,0C244.6,236.5,244.5,235.1,244.5,233.7z M259.2,238.9c0.3-4.5,0.1-4.8-3.4-4.3C255.4,239.1,255.7,23" +
+  "9.5,259.2,238.9z M251.4,234.6c-1.1,0-2,0-2.9,0 c-0.8,4.2-0.2,4.9,3.4,4.3C251.8,237.4,251.7,236,251.4,234.6z M2" +
+  "63.1,234.6c-0.6,4,0,4.9,3.3,4.4c-0.1-1.4-0.3-2.8-0.4-4.4 C264.9,234.6,264,234.6,263.1,234.6z M137,233.7c-0.3-1" +
+  ".5,0.3-1.9,1.7-1.9c7.4,0,14.7,0,22,0c1.4,0,2.1,0.4,2.3,1.9 c0,0.8,0.2,1.5,0.2,2.3c0,1.8,0.5,2.6,2.5,2.4c1.5-0." +
+  "2,2.9,0,4.4-0.1c1.3-0.1,1.7,0.4,1.8,1.7c0.3,3.3,0.8,6.5,1.1,9.9 c0.4,4.1,0.9,8.2,1.3,12.3c-0.5,0.1-1,0.2-1.3,0" +
+  ".2c-13.3,0-26.6,0-39.9,0c-1.2,0-1.5-0.5-1.6-1.6c-0.4-4.5-1-9.1-1.5-13.6 c-0.3-2.9-0.8-5.7-1.1-8.9c2.9,0,5.6,0," +
+  "8.6,0C137.4,236.5,137.3,235.1,137,233.7z M152.2,238.8c0.2-4.5,0.1-4.7-3.6-4.2 C148.7,239.3,148.7,239.4,152.2,2" +
+  "38.8z M141.2,234.7c-0.4,4.2,0,4.8,3.4,4.2C144.6,234,144.7,234.1,141.2,234.7z M156.4,239 c1,0,1.8,0,2.7,0c0.8-3" +
+  ".9,0-4.9-3.2-4.3C156,236.2,156.2,237.6,156.4,239z";
+const XPOE_SVG = `<svg class="xpoe-icon" viewBox="0 0 425.2 425.2" aria-hidden="true"><path fill="#D4F28B" d="M0,330.7L0,94.5C0,42.3,42.3,0,94.5,0l236.2,0c52.2,0,94.5,42.3,94.5,94.5v236.2c0,52.2-42.3,94.5-94.5,94.5H94.5C42.3,425.2,0,382.9,0,330.7z"/><path fill="#2F3D0F" d="${X_POE}"/></svg>`;
+
 const sunSvg = (cls, title = "") =>
   `<svg class="${cls} svg-icon" viewBox="0 0 24 24" ${title ? `role="img" aria-label="${title}"><title>${title}</title>` : 'aria-hidden="true">'}<path d="${SUN_PATH}"/></svg>`;
 // KNX (xp-master docs/knx.md): the usual address layout (a middle group per function), and how each
@@ -102,6 +218,21 @@ const loadCollapsed = () => {
 
 const portOf = (light) => Number(/^port(\d+)/.exec(light.key)?.[1]);
 const tagOf = (light) => light.key.replace(/^port/, "").toUpperCase(); // "3A", "3T"
+
+// An X-PoE switch (Amatis) is shown as one of the XP-Master's minis. It has a `features` list and
+// offers only what is named there; an XP-Mini has no list and does everything. Only an XP-Master that
+// knows the switches sends any of this (master.xpoe), so without one nothing here changes.
+const can = (mini, feature) => !mini?.features || mini.features.includes(feature);
+const isSwitch = (mini) => Boolean(mini?.xpoe);
+const macText = (mac) => (mac || "").match(/../g)?.join(":") || "";
+// A switch that was seen on the network and not added: what we say about it, by the XP-Master's reason.
+const FOUND_TEXT = {
+  needs_login: "This switch requires a login. Enter it to add the switch.",
+  removed: "The switch was removed earlier and therefore cannot be added again automatically.",
+  unreachable: "The switch is visible on the network but does not respond yet. A new attempt is made every minute.",
+  wrong_switch: "A different switch responds at this switch's address, so it has not been added.",
+  error: "The switch sent an unexpected response. A new attempt is made every minute.",
+};
 
 class NetroniPanel extends HTMLElement {
   constructor() {
@@ -197,6 +328,10 @@ class NetroniPanel extends HTMLElement {
     this.shadowRoot.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape" && this._dialog) this._closeDialog();
       if (ev.key === "Enter" && ev.target.matches?.("input") && this._dialog?.kind === "edit") this._saveLight();
+      if (ev.key === "Enter" && ev.target.matches?.("input") && !this._busy) {
+        if (this._dialog?.kind === "xpoe-add") this._xpoeAdd();
+        if (this._dialog?.kind === "xpoe-login") this._xpoeLogin();
+      }
     });
   }
 
@@ -647,6 +782,38 @@ class NetroniPanel extends HTMLElement {
       case "save-curve":
         this._saveCurve();
         break;
+      case "xpoe-add-login": {
+        const found = (this._master(d.entry)?.xpoe_found || []).find((f) => f.mac === d.mac);
+        this._openDialog({ kind: "xpoe-add", entry: d.entry, mac: d.mac, host: found?.host || macText(d.mac), username: "" });
+        break;
+      }
+      case "xpoe-add-address":
+        this._openDialog({ kind: "xpoe-add", entry: d.entry, address: "", username: "" });
+        break;
+      case "xpoe-add-again":
+        this._xpoeAddAgain(d.entry, d.mac);
+        break;
+      case "confirm-xpoe-add":
+        this._xpoeAdd();
+        break;
+      case "xpoe-trust":
+        this._openDialog({ kind: "xpoe-trust", entry: d.entry, uid: d.uid });
+        break;
+      case "confirm-xpoe-trust":
+        this._xpoeTrust();
+        break;
+      case "xpoe-login":
+        this._openDialog({ kind: "xpoe-login", entry: d.entry, uid: d.uid, username: "" });
+        break;
+      case "confirm-xpoe-login":
+        this._xpoeLogin();
+        break;
+      case "xpoe-ports":
+        this._xpoePorts(d.entry, d.uid);
+        break;
+      case "xpoe-open-page":
+        if (this._dialog?.kind === "xpoe-ports" && this._dialog.ports?.web_url) window.open(this._dialog.ports.web_url, "_blank", "noopener,noreferrer");
+        break;
       case "scrim":
         if (ev.target === el) this._closeDialog();
         break;
@@ -905,6 +1072,9 @@ class NetroniPanel extends HTMLElement {
   _profileChoice(entry, lightId, kind, picked = null) {
     const st = this._circadian[entry];
     if (!st || st.failed || !lightId) return "";
+    // A light of an X-PoE switch can't follow a profile yet: the XP-Master would refuse it.
+    const itsMini = this._mini(entry, this._master(entry)?.lights.find((l) => l.id === lightId)?.mini_uid);
+    if (!can(itsMini, "circadian")) return "";
     const profiles = st.profiles || [];
     const own = profiles.find((p) => (p.lights || []).includes(lightId));
     const follows = this._follows(entry, lightId, true);
@@ -997,6 +1167,135 @@ class NetroniPanel extends HTMLElement {
   async _removeMini() {
     const { entry, uid } = this._dialog;
     await this._run(() => this._call({ type: "netroni/remove_mini", entry_id: entry, uid }));
+  }
+
+  // --- X-PoE switches ---------------------------------------------------------------------
+  // A login typed here goes to the XP-Master in the one command. The password is never kept in the
+  // dialog's state and never drawn again: if the switch refuses it, the field comes back empty.
+
+  /** The login as typed in the open dialog (empty fields left out); the username is kept for a retry. */
+  _xpoeTyped(d) {
+    d.username = (this.shadowRoot.getElementById("xpoe-username")?.value || "").trim();
+    const password = this.shadowRoot.getElementById("xpoe-password")?.value || "";
+    const login = {};
+    if (d.username) login.username = d.username;
+    if (password) login.password = password;
+    return login;
+  }
+
+  async _xpoeAdd() {
+    const d = this._dialog;
+    const msg = { type: "netroni/xpoe_add", entry_id: d.entry };
+    if (d.mac) msg.mac = d.mac;
+    else {
+      d.address = (this.shadowRoot.getElementById("xpoe-address")?.value || "").trim();
+      if (!d.address) {
+        this._toast("Enter the switch's IP address or network name.");
+        return;
+      }
+      msg.address = d.address;
+    }
+    const login = this._xpoeTyped(d);
+    if (d.mac && !login.username && !login.password) {
+      this._toast("Enter the switch's username and password.");
+      return;
+    }
+    await this._run(async () => {
+      const result = await this._call({ ...msg, ...login });
+      this._toast(`${result?.name || "The switch"} was added. It is shown in the Overview.`);
+    });
+  }
+
+  async _xpoeAddAgain(entry, mac) {
+    try {
+      const result = await this._call({ type: "netroni/xpoe_add", entry_id: entry, mac });
+      this._toast(`${result?.name || "The switch"} was added again.`);
+    } catch {}
+  }
+
+  async _xpoeTrust() {
+    const { entry, uid } = this._dialog;
+    const name = this._miniName(this._master(entry), uid);
+    await this._run(async () => {
+      const result = await this._call({ type: "netroni/xpoe_trust", entry_id: entry, uid });
+      this._toast(result?.online ? `${name} is back online.` : `The new certificate of ${name} is trusted. It will be back in a moment.`);
+    });
+  }
+
+  async _xpoeLogin() {
+    const d = this._dialog;
+    const name = this._miniName(this._master(d.entry), d.uid);
+    const login = this._xpoeTyped(d);
+    await this._run(async () => {
+      const result = await this._call({ type: "netroni/xpoe_login", entry_id: d.entry, uid: d.uid, ...login });
+      this._toast(result?.online ? `${name} is connected again.` : `The login was accepted. ${name} will be back in a moment.`);
+    });
+  }
+
+  /** A switch's port settings, read from it when the dialog opens (read only: nothing is written to it). */
+  async _xpoePorts(entry, uid) {
+    const dialog = { kind: "xpoe-ports", entry, uid, ports: null, failed: null };
+    this._openDialog(dialog);
+    try {
+      dialog.ports = await this._hass.callWS({ type: "netroni/xpoe_ports", entry_id: entry, uid });
+    } catch (err) {
+      dialog.failed = err.message || String(err);
+    }
+    if (this._dialog === dialog) this._renderDialog();
+  }
+
+  /** The port settings dialog's body: per port, both channels' load type, output range, power-on and load detection. */
+  _xpoePortsBody(d) {
+    const master = this._master(d.entry);
+    const mini = this._mini(d.entry, d.uid);
+    if (d.failed) return `<p>The settings could not be read from the switch.</p><p class="sub">${esc(d.failed)}</p>`;
+    if (!d.ports) return `<p class="sub">Reading the settings from the switch…</p>`;
+    const none = "—";
+    const word = (text) => (text ? esc(text.charAt(0).toUpperCase() + text.slice(1).replace(/_/g, " ")) : none);
+    const powerOn = (value) => ({ on: "On", off: "Off" })[value] || word(value);
+    const detection = (value) => ({ none: "No load", ok: "Load found" })[value] || word(value);
+    const range = (c) => (c?.min_out != null && c?.max_out != null ? `${esc(c.min_out)}–${esc(c.max_out)} %` : none);
+    const channels = d.ports.channels || [];
+    const lightName = (id) => {
+      const light = (master?.lights || []).find((l) => l.id === id);
+      return light ? esc(light.name || light.default_name) : "";
+    };
+    const ports = Array.from({ length: master?.ports_per_mini || 8 }, (_, i) => i + 1).map((port) => {
+      const a = channels.find((c) => c.port === port && c.side === "a");
+      const b = channels.find((c) => c.port === port && c.side === "b");
+      const tunable = (mini?.pairs || []).includes(port);
+      const names = tunable ? lightName(a?.light_id) : [a, b].map((c) => lightName(c?.light_id)).filter(Boolean).join(" · ");
+      const row = (label, value) => `<tr><th scope="row">${label}</th><td>${value(a)}</td><td>${value(b)}</td></tr>`;
+      return `
+        <div class="xpoe-port">
+          <div class="xpoe-port-head"><b>Port ${port}${tunable ? "T" : ""}</b>${names ? `<span class="sub">${names}</span>` : ""}</div>
+          <table class="xpoe-table">
+            <thead><tr><th></th><th scope="col">${tunable ? "A (warm)" : "A"}</th><th scope="col">${tunable ? "B (cool)" : "B"}</th></tr></thead>
+            <tbody>
+              ${row("Load type", (c) => (c?.load_type ? esc(c.load_type) : none))}
+              ${row("Output range", range)}
+              ${row("At power-on", (c) => powerOn(c?.power_on))}
+              ${row("Load detection", (c) => detection(c?.detection))}
+            </tbody>
+          </table>
+        </div>`;
+    }).join("");
+    const page = d.ports.web_url
+      ? `<p class="sub">The settings page uses the switch's own security certificate, so the browser may show a warning before it opens.</p>`
+      : "";
+    return `<div class="xpoe-ports">${ports}</div>
+      <p class="sub">These settings are read from the switch. To change them, use the switch's settings page.</p>${page}`;
+  }
+
+  /** The username and password fields of a switch's login. The password field always starts empty. */
+  _xpoeLoginFields(d) {
+    const lock = this._busy ? "disabled" : "";
+    return `<div class="field-row">
+        <label class="field"><span>Username</span>
+          <input id="xpoe-username" type="text" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(d.username || "")}" ${lock}></label>
+        <label class="field"><span>Password</span>
+          <input id="xpoe-password" type="password" maxlength="200" autocomplete="new-password" value="" ${lock}></label>
+      </div>`;
   }
 
   async _restartMini(entry, uid) {
@@ -1676,9 +1975,10 @@ class NetroniPanel extends HTMLElement {
         </div>
         ${available}`;
     }
-    if (master.minis.length) {
+    const xpMinis = master.minis.filter((m) => !isSwitch(m));
+    if (xpMinis.length) {
       // Each XP-Mini's own menu, as on its card in Overview: restart, DMX, dimming curve, reset, replace, remove.
-      html += `<h4>XP-Minis</h4>${master.minis
+      html += `<h4>XP-Minis</h4>${xpMinis
         .map((mini) => `
           <div class="set-row">
             <div class="grow"><div>${esc(mini.name)}</div>
@@ -1687,6 +1987,26 @@ class NetroniPanel extends HTMLElement {
               title="Restart, DMX, dimming curve, factory reset, replace or remove">Manage…</button>
           </div>`)
         .join("")}`;
+    }
+    if (master.xpoe) {
+      // X-PoE switches: each one's port settings (read from it, for everyone), its details and Remove, and
+      // adding one the XP-Master doesn't see by itself.
+      html += `<h4>X-PoE switches</h4>${master.minis.filter(isSwitch)
+        .map((mini) => `
+          <div class="set-row">
+            <div class="grow"><div>${esc(mini.name)}</div>
+              <div class="sub">${esc(mini.xpoe.host || macText(mini.xpoe.mac))} · ${mini.online ? `firmware ${esc(mini.firmware || "?")}` : "offline"}</div></div>
+            <button class="btn secondary" data-action="xpoe-ports" data-entry="${entry}" data-uid="${esc(mini.uid)}" ${mini.online ? "" : "disabled"}
+              title="${mini.online ? "Load type, output range and power-on behaviour of each port" : "Only when it is online"}">Port settings…</button>
+            <button class="btn secondary" data-action="mini-actions" data-entry="${entry}" data-uid="${esc(mini.uid)}" ${this._admin ? "" : "disabled"}
+              title="Details or remove">Manage…</button>
+          </div>`)
+        .join("")}
+          <div class="set-row">
+            <div class="grow"><div>Add a switch by its address</div>
+              <div class="sub">Switches on the network are added automatically. If one doesn't appear, add it by its IP address.</div></div>
+            <button class="btn secondary" data-action="xpoe-add-address" data-entry="${entry}" ${this._admin ? "" : "disabled"}>Add…</button>
+          </div>`;
     }
     if ((master.packs || []).length) {
       // As in the app's settings: each X-Pack, its firmware and update, and its menu.
@@ -2374,13 +2694,20 @@ class NetroniPanel extends HTMLElement {
 
   _installation(master) {
     const tw = master.minis.reduce((n, m) => n + m.pairs.length, 0);
-    const offline = master.minis.filter((m) => !m.online).length;
+    const switches = master.minis.filter(isSwitch);
+    const xpMinis = master.minis.length - switches.length;
+    const offline = master.minis.filter((m) => !m.online && !isSwitch(m)).length;
+    const switchesOffline = switches.filter((m) => !m.online).length;
+    const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
     // Coming from an XP-Mini's device page: that one is shown, whatever was closed.
     if (this._focusMini && master.minis.some((m) => m.uid === this._focusMini)) this._openCards(master, this._focusMini);
     const key = this._masterKey(master);
     const closed = this._collapsed.has(key);
     const hidden = closed && master.minis.length
-      ? `<button class="summary link" data-action="collapse" data-key="${esc(key)}">${master.minis.length} ${master.minis.length === 1 ? "XP-Mini" : "XP-Minis"} hidden · show</button>`
+      ? `<button class="summary link" data-action="collapse" data-key="${esc(key)}">${[
+          xpMinis || !switches.length ? count(xpMinis, "XP-Mini", "XP-Minis") : "",
+          switches.length ? count(switches.length, "X-PoE switch", "X-PoE switches") : "",
+        ].filter(Boolean).join(" and ")} hidden · show</button>`
       : "";
     const head = `
       <section class="card">
@@ -2396,7 +2723,8 @@ class NetroniPanel extends HTMLElement {
         </div>
         <div class="facts">
           ${this._fact("Address", esc(master.host))}
-          ${this._fact("XP-Minis", `${master.minis.length}${offline ? ` <span class="warn-text">(${offline} offline)</span>` : ""}`)}
+          ${this._fact("XP-Minis", `${xpMinis}${offline ? ` <span class="warn-text">(${offline} offline)</span>` : ""}`)}${switches.length
+            ? this._fact("X-PoE switches", `${switches.length}${switchesOffline ? ` <span class="warn-text">(${switchesOffline} offline)</span>` : ""}`) : ""}
           ${this._fact("Lights", master.lights.length)}
           ${this._fact("Tunable-white ports", tw)}
           ${this._fact("Firmware", this._firmware(master))}
@@ -2405,7 +2733,97 @@ class NetroniPanel extends HTMLElement {
       </section>`;
     // By DMX start address, as a console is patched; one without an address (DMX full) last.
     const byDmx = [...master.minis].sort((a, b) => (a.dmx_start || Infinity) - (b.dmx_start || Infinity));
-    return closed ? head : head + byDmx.map((mini) => this._miniCard(master, mini)).join("");
+    const found = this._foundCard(master); // switches that need you: shown also while the cards are closed
+    return closed ? head + found : head + found + byDmx.map((mini) => this._miniCard(master, mini)).join("");
+  }
+
+  /** The X-PoE switches the XP-Master has seen and could not add, each with why and what you can do. */
+  _foundCard(master) {
+    const found = master.xpoe_found || [];
+    if (!found.length) return "";
+    const rows = found
+      .map((f) => {
+        const data = `data-entry="${master.entry_id}" data-mac="${esc(f.mac)}"`;
+        let button = "";
+        if (this._admin && f.reason === "needs_login") button = `<button class="btn" data-action="xpoe-add-login" ${data}>Enter login…</button>`;
+        if (this._admin && f.reason === "removed") button = `<button class="btn secondary" data-action="xpoe-add-again" ${data}>Add again</button>`;
+        return `
+          <div class="set-row">
+            <div class="grow"><div>${esc(f.host || macText(f.mac))}</div>
+              <div class="sub">${esc([macText(f.mac), f.address].filter(Boolean).join(" · "))}</div>
+              <div class="sub">${FOUND_TEXT[f.reason] || FOUND_TEXT.error}</div></div>
+            ${button}
+          </div>`;
+      })
+      .join("");
+    return `
+      <section class="card mini">
+        <div class="card-head">
+          ${XPOE_SVG}
+          <div class="grow"><h3>X-PoE switches found</h3>
+            <div class="sub">X-PoE switches on the network are added automatically. ${found.length === 1 ? "This switch" : "These switches"} could not be added yet.</div></div>
+        </div>
+        ${rows}
+      </section>`;
+  }
+
+  /** An X-PoE switch's card: its ports as an XP-Mini's, with what a switch has to show (no DMX, no update of ours). */
+  _switchCard(master, mini) {
+    const ports = Array.from({ length: master.ports_per_mini }, (_, i) => this._port(master, mini, i + 1)).join("");
+    const data = `data-entry="${master.entry_id}" data-uid="${esc(mini.uid)}"`;
+    const x = mini.xpoe;
+    const name = esc(mini.name);
+    const remove = this._admin ? `<button class="btn danger" data-action="remove" ${data}>Remove X-PoE switch</button>` : "";
+    let banner = "";
+    if (x.problem === "certificate") {
+      banner = this._banner("warn", "mdi:shield-alert-outline",
+        `<b>The security certificate of ${name} has changed.</b> Communication with it has stopped and its lights cannot be controlled. If the switch was replaced or reset, trust the new certificate.`,
+        this._admin ? `<button class="btn" data-action="xpoe-trust" ${data}>Trust it…</button>` : "");
+    } else if (x.problem === "login") {
+      banner = this._banner("warn", "mdi:key-alert-outline",
+        `<b>${name} requires a new login.</b> Its login was changed, so it cannot be reached and its lights cannot be controlled. Enter the new login to reconnect it.`,
+        this._admin ? `<button class="btn" data-action="xpoe-login" ${data}>Enter login…</button>` : "");
+    } else if (x.problem === "address") {
+      banner = this._banner("warn", "mdi:lan-disconnect",
+        `<b>Another switch responds at the address of ${name}.</b> Control of its lights has stopped. ${name} will be found again automatically when it is back on the network.`, remove);
+    } else if (!mini.online) {
+      banner = this._banner("warn", "mdi:lan-disconnect",
+        `<b>${name} is offline.</b> Cannot be reached, so its lights cannot be controlled. Check that the switch has power and that its network cable is connected.`, remove);
+    }
+    const gear = this._admin
+      ? `<button class="icon-btn" data-action="mini-actions" ${data} title="Details or remove"><ha-icon icon="mdi:cog-outline"></ha-icon></button>`
+      : "";
+    const key = this._miniKey(master, mini.uid);
+    const closed = this._collapsed.has(key);
+    return `
+      <section class="card mini ${mini.online ? "" : "offline"} ${this._focused === mini.uid ? "focused" : ""}" id="mini-${esc(mini.uid)}">
+        <div class="card-head">
+          ${this._chevron(key, "its ports")}
+          ${XPOE_SVG}
+          <div class="grow fold" data-action="collapse" data-key="${esc(key)}">
+            <h3>${name}</h3>
+            <div class="sub">X-PoE switch${mini.area ? ` · ${esc(mini.area)}` : ""}</div>
+          </div>
+          ${gear}
+          ${this._chip(mini.online, "Online", "Offline")}
+          ${mini.device_id ? this._deviceLink(mini.device_id) : ""}
+        </div>
+        <div class="facts">${this._switchFacts(mini)}
+          ${this._fact("Tunable-white ports", mini.pairs.length ? mini.pairs.map((p) => `${p}T`).join(", ") : "none")}
+        </div>
+        ${banner}
+        ${closed ? this._miniSummary(master, mini) : `<div class="ports">${ports}</div>`}
+      </section>`;
+  }
+
+  /** What a switch says about itself: its model, firmware, MAC address and its name on the network (mDNS). */
+  _switchFacts(mini) {
+    const x = mini.xpoe;
+    return `
+          ${this._fact("Model", `X-PoE${x.model ? ` (${esc(x.model)})` : ""}`)}
+          ${this._fact("Firmware", esc(x.firmware || mini.firmware || "—"))}
+          ${this._fact("MAC address", esc(macText(x.mac) || "—"))}
+          ${this._fact("Name on the network", esc(x.host || "—"))}`;
   }
 
   /** An XP-Mini's firmware, as the XP-Master's: an update available, or how it is going. */
@@ -2441,9 +2859,10 @@ class NetroniPanel extends HTMLElement {
   }
 
   _miniCard(master, mini) {
+    if (isSwitch(mini)) return this._switchCard(master, mini);
     const ports = Array.from({ length: master.ports_per_mini }, (_, i) => this._port(master, mini, i + 1)).join("");
     const data = `data-entry="${master.entry_id}" data-uid="${esc(mini.uid)}"`;
-    const spares = master.minis.filter((m) => m.online && m.uid !== mini.uid);
+    const spares = master.minis.filter((m) => m.online && m.uid !== mini.uid && !isSwitch(m)); // a switch replaces no XP-Mini
     const offline = !mini.online
       ? this._banner(
           "warn",
@@ -2774,18 +3193,26 @@ class NetroniPanel extends HTMLElement {
         ${opt(`port_toggle:${l.id}`, `${name}: on / off`)}${opt(`port_on:${l.id}`, `${name}: on`)}
         ${opt(`port_off:${l.id}`, `${name}: off`)}</optgroup>`;
     }).join("");
+    // A light of an X-PoE switch: the XP-Master hears the press and tells the switch, in whole seconds
+    // (none given: the port's default transition, which the XP-Master keeps for the switch).
+    const onSwitch = (a.kind || "").startsWith("port")
+      && isSwitch(this._mini(d.entry, master.lights.find((l) => l.id === a.light_id)?.mini_uid));
+    const switchNote = onSwitch
+      ? `<p class="sub">This light is on an X-PoE switch. The button works only while the XP-Master is running and can reach the switch.</p>`
+      : "";
     const level = ACTION_LEVEL_KINDS.includes(a.kind)
       ? `<label class="field"><span>Level</span><span class="sub seconds"><input id="in-${which}-level" type="number" min="1" max="100"
           placeholder="—" value="${a.brightness ? Math.round((a.brightness / 255) * 100) : ""}" ${lock}>
           % (empty: only switches)</span></label>` : "";
     const transition = a.kind === "none" ? "" : `<label class="field"><span>Transition</span><span class="sub seconds">
-        <input id="in-${which}-tr" type="number" min="0" max="25.4" step="0.1" placeholder="—" value="${a.transition ?? ""}" ${lock}>
-        seconds (empty: ${a.kind.startsWith("scene") ? "the scene's own" : "each port's own"})</span></label>`;
+        <input id="in-${which}-tr" type="number" min="0" max="${onSwitch ? "25" : "25.4"}" step="${onSwitch ? "1" : "0.1"}" placeholder="—"
+          value="${a.transition == null ? "" : onSwitch ? Math.round(a.transition) : a.transition}" ${lock}>
+        ${onSwitch ? "whole seconds (empty: the port's own)" :`seconds (empty: ${a.kind.startsWith("scene") ? "the scene's own" : "each port's own"})`}</span></label>`;
     return `<label class="field"><span>${label}</span>
         <select data-action="input-${which === "action" ? "action" : "action-off"}" ${lock}>
           ${opt("none", "Nothing")}
           ${scenes ? `<optgroup label="Scenes">${scenes}</optgroup>` : ""}${groups}${ports}
-        </select></label>${level}${transition}`;
+        </select></label>${switchNote}${level}${transition}`;
   }
 
   /** The action as set in the dialog; an error text if a value is out of range. */
@@ -3073,6 +3500,7 @@ class NetroniPanel extends HTMLElement {
       const typed = this.shadowRoot.getElementById("group-name")?.value;
       title = d.groupId ? `Edit ${esc(d.name)}` : "New group";
       const byMini = master.minis
+        .filter((mini) => can(mini, "group")) // an X-PoE switch's lights can't be in a group yet
         .map((mini) => {
           const items = master.lights
             .filter((l) => l.mini_uid === mini.uid)
@@ -3102,7 +3530,8 @@ class NetroniPanel extends HTMLElement {
         <label class="tw hide-row"><input type="checkbox" id="group-hide" ${d.hideMembers !== false ? "checked" : ""} ${this._busy ? "disabled" : ""}>
           <span class="switch"></span>Show only the group in Home Assistant and Matter apps</label>
         <p class="sub hide-note">Its lights are hidden on the Home Assistant dashboards (still usable in automations) and left out of SmartThings, Google Home and other Matter apps.</p>
-        <p class="sub">A light is in one group at most: to move one here, remove it from its group first. The group's level scales the lights it switched on or set; each keeps its own brightness.</p>`;
+        <p class="sub">A light is in one group at most: to move one here, remove it from its group first. The group's level scales the lights it switched on or set; each keeps its own brightness.</p>${master.minis.some((m) => !can(m, "group")) ? `
+        <p class="sub">Lights of an X-PoE switch cannot be in a group yet and are not listed.</p>` : ""}`;
       action = `${d.groupId ? `<button class="btn ${d.confirmDelete ? "danger" : "secondary"}" data-action="delete-group" ${this._busy ? "disabled" : ""}>${d.confirmDelete ? "Delete for good" : "Delete group"}</button>` : ""}
         <button class="btn" data-action="save-group" ${this._busy ? "disabled" : ""}>Save</button>`;
     } else if (d.kind === "scene") {
@@ -3135,6 +3564,7 @@ class NetroniPanel extends HTMLElement {
       };
       const groups = (master.groups || []).map((g) => row(`group:${g.id}`, g.name, `Group · ${g.members.length} light${g.members.length === 1 ? "" : "s"}`)).join("");
       const lights = master.minis
+        .filter((mini) => can(mini, "scene")) // an X-PoE switch's lights can't be in a scene yet
         .map((mini) => {
           const items = master.lights.filter((l) => l.mini_uid === mini.uid)
             .map((l) => row(`light:${l.id}`, l.name || l.default_name, `${mini.name} · ${l.key.replace("port", "").toUpperCase()}`, l)).join("");
@@ -3153,7 +3583,8 @@ class NetroniPanel extends HTMLElement {
         <div class="members-block"><div class="members-label">What it sets</div><div class="members scene-members">
           ${groups ? `<div class="member-mini">Groups</div>${groups}` : ""}${lights}</div></div>
         <div class="actions left"><button class="btn secondary" data-action="scene-now" ${Object.keys(d.entries).length && !this._busy ? "" : "disabled"}>Set from the lights as they are now</button></div>
-        <p class="sub">Each XP-Mini keeps its part and all of them change at once when the scene is recalled, also without Home Assistant. A light's own setting wins over its group's. A group's brightness is its level: its lights keep their own brightness under it. A light with its own setting gives out exactly that.</p>`;
+        <p class="sub">Each XP-Mini keeps its part and all of them change at once when the scene is recalled, also without Home Assistant. A light's own setting wins over its group's. A group's brightness is its level: its lights keep their own brightness under it. A light with its own setting gives out exactly that.</p>${master.minis.some((m) => !can(m, "scene")) ? `
+        <p class="sub">Lights of an X-PoE switch cannot be in a scene yet and are not listed.</p>` : ""}`;
       action = `${d.sceneId ? `<button class="btn ${d.confirmDelete ? "danger" : "secondary"}" data-action="delete-scene" ${lock}>${d.confirmDelete ? "Delete for good" : "Delete scene"}</button>` : ""}
         <button class="btn" data-action="save-scene" ${lock}>Save</button>`;
     } else if (d.kind === "input") {
@@ -3197,7 +3628,7 @@ class NetroniPanel extends HTMLElement {
         </div>
         <div class="cct-bar" id="cct-bar" style="background: ${this._cctGradient(d.warm, d.cool)}"></div>
         <div class="cct-labels" id="cct-labels">${this._cctLabels(d.warm, d.cool)}</div>
-        <p class="sub">Home Assistant, Matter and the XP-Mini use this range for this light. A colour temperature outside the new range moves to its nearest end.</p>`;
+        <p class="sub">Home Assistant, Matter and the ${isSwitch(mini) ? "X-PoE switch" : "XP-Mini"} use this range for this light. A colour temperature outside the new range moves to its nearest end.</p>`;
       body += this._profileChoice(d.entry, d.light, "tunable_white", typedProfile);
       action = `<button class="btn" data-action="save-cct" ${this._busy ? "disabled" : ""}>Save</button>`;
     } else if (d.kind === "pairs") {
@@ -3214,6 +3645,12 @@ class NetroniPanel extends HTMLElement {
       body = `<p>${esc(mini?.name || d.uid)} (${esc(d.uid)}) is removed from the XP-Master: its lights, names and DMX block are deleted.</p>
         <p class="sub">If it is connected again later, it will be added as a new XP-Mini.</p>`;
       action = `<button class="btn danger" data-action="confirm-remove" ${this._busy ? "disabled" : ""}>Remove XP-Mini</button>`;
+      if (isSwitch(mini)) {
+        // A switch is removed as it is, online too: nothing to disconnect first.
+        body = `<p>${esc(mini.name)} will be removed from the XP-Master, together with its lights and their names. Nothing changes on the switch itself: its lights stay as they are.</p>
+          <p class="sub">The switch will not be added again automatically. It can be added again later in this panel.</p>`;
+        action = `<button class="btn danger" data-action="confirm-remove" ${this._busy ? "disabled" : ""}>Remove X-PoE switch</button>`;
+      }
     } else if (d.kind === "pack-actions") {
       const pack = this._pack(d.entry, d.uid);
       const name = pack ? this._packName(pack) : d.uid;
@@ -3248,22 +3685,28 @@ class NetroniPanel extends HTMLElement {
       const master = this._master(d.entry);
       const mini = this._mini(d.entry, d.uid);
       const data = `data-entry="${d.entry}" data-uid="${esc(d.uid)}"`;
-      const spares = (master?.minis || []).some((m) => m.online && m.uid !== d.uid);
+      const spares = (master?.minis || []).some((m) => m.online && m.uid !== d.uid && !isSwitch(m));
       const item = (action, icon, label, text, enabled, danger = false) => `
         <button class="menu-item ${danger ? "danger-text" : ""}" data-action="${action}" ${data} ${enabled ? "" : "disabled"}>
           <ha-icon icon="${icon}"></ha-icon><span><b>${label}</b><span class="sub">${text}</span></span></button>`;
       title = esc(mini?.name || d.uid);
+      // An XP-Mini does all of these; an X-PoE switch only what its features name (so: remove).
       body = `<div class="menu">
-        ${item("restart", "mdi:restart", "Restart", "Keeps all its settings; back within a few seconds.", mini?.online)}
-        ${item("dmx", "mdi:tune-vertical", "DMX…", mini?.online ? `Channels ${dmxRange(mini.dmx_start, mini.dmx_resolution || 8)} at ${mini.dmx_resolution || 8}-bit; change them, or 8 or 16-bit, for a DMX console.` : "Only when it is online.", mini?.online)}
-        ${Object.keys(mini?.settings_offered?.dimming_curves || {}).length
+        ${can(mini, "restart") ? item("restart", "mdi:restart", "Restart", "Keeps all its settings; back within a few seconds.", mini?.online) : ""}
+        ${can(mini, "dmx") ? item("dmx", "mdi:tune-vertical", "DMX…", mini?.online ? `Channels ${dmxRange(mini.dmx_start, mini.dmx_resolution || 8)} at ${mini.dmx_resolution || 8}-bit; change them, or 8 or 16-bit, for a DMX console.` : "Only when it is online.", mini?.online) : ""}
+        ${can(mini, "curve") && Object.keys(mini?.settings_offered?.dimming_curves || {}).length
           ? item("curve", "mdi:chart-bell-curve-cumulative", "Dimming curve…",
             mini?.online ? `${esc(mini.settings_offered.dimming_curves[String(mini.dimming_curve)] || "")}: how the brightness follows the level, for all its ports.` : "Only when it is online.", mini?.online)
           : ""}
-        ${item("reset", "mdi:backup-restore", "Factory reset…", "Forgets everything; found again as a new XP-Mini.", mini?.online, true)}
-        ${item("replace", "mdi:swap-horizontal", "Replace…", mini?.online ? "Only when it is offline: a new XP-Mini takes its place." : "A new XP-Mini takes its place.", !mini?.online && spares)}
-        ${item("remove", "mdi:delete-outline", "Remove…", mini?.online ? "Only when it is offline (disconnected for good)." : "Forget it: lights, names and DMX block.", !mini?.online, true)}
+        ${can(mini, "factory_reset") ? item("reset", "mdi:backup-restore", "Factory reset…", "Forgets everything; found again as a new XP-Mini.", mini?.online, true) : ""}
+        ${can(mini, "replace") ? item("replace", "mdi:swap-horizontal", "Replace…", mini?.online ? "Only when it is offline: a new XP-Mini takes its place." : "A new XP-Mini takes its place.", !mini?.online && spares) : ""}
+        ${isSwitch(mini)
+          ? (mini.xpoe.problem === "certificate" ? item("xpoe-trust", "mdi:shield-check-outline", "Trust its new certificate…", "Its security certificate has changed. If the switch was replaced or reset, the new certificate can be trusted.", true) : "")
+            + (mini.xpoe.problem === "login" ? item("xpoe-login", "mdi:key-outline", "Enter its new login…", "Its login was changed. It cannot be reached until the new login is entered.", true) : "")
+            + item("remove", "mdi:delete-outline", "Remove…", "Removes the switch and its lights. It does not need to be disconnected first.", true, true)
+          : item("remove", "mdi:delete-outline", "Remove…", mini?.online ? "Only when it is offline (disconnected for good)." : "Forget it: lights, names and DMX block.", !mini?.online, true)}
       </div>`;
+      if (isSwitch(mini)) body = `<div class="facts">${this._switchFacts(mini)}</div>${body}`;
     } else if (d.kind === "curve") {
       const mini = this._mini(d.entry, d.uid);
       const curves = mini?.settings_offered?.dimming_curves || {};
@@ -3317,7 +3760,7 @@ class NetroniPanel extends HTMLElement {
       const master = this._master(d.entry);
       const mini = this._mini(d.entry, d.uid);
       const name = esc(mini?.name || d.uid);
-      const spares = (master?.minis || []).filter((m) => m.online && m.uid !== d.uid).sort((a, b) => b.replace_candidate - a.replace_candidate);
+      const spares = (master?.minis || []).filter((m) => m.online && m.uid !== d.uid && !isSwitch(m)).sort((a, b) => b.replace_candidate - a.replace_candidate);
       title = `Replace ${name}`;
       body = `<p>The new XP-Mini takes the place of ${name}: its DMX block ${mini?.dmx_start}, port settings, light names, areas and groups. The lights keep their entities, so automations, scenes, dashboards and Matter apps keep working.</p>
         <label class="field"><span>New XP-Mini</span>
@@ -3326,12 +3769,47 @@ class NetroniPanel extends HTMLElement {
             .join("")}</select></label>
         <p class="sub">The new XP-Mini's own entry is removed, with any names given to its lights.</p>`;
       action = `<button class="btn" data-action="confirm-replace" ${this._busy ? "disabled" : ""}>Replace</button>`;
+    } else if (d.kind === "xpoe-add") {
+      const lock = this._busy ? "disabled" : "";
+      if (d.mac) {
+        // One we found that refuses the default login.
+        title = `Log in to ${esc(d.host)}`;
+        body = `<p>This switch requires a login. Enter it to add the switch.</p>
+          ${this._xpoeLoginFields(d)}
+          <p class="sub">The login is stored on the XP-Master so it can reach the switch. It is not stored in Home Assistant.</p>`;
+      } else {
+        title = "Add an X-PoE switch";
+        body = `<p>Enter the switch's IP address or network name to add it.</p>
+          <label class="field"><span>IP address or name</span>
+            <input id="xpoe-address" type="text" maxlength="253" autocomplete="off" autocapitalize="none" spellcheck="false"
+              placeholder="192.168.1.50" value="${esc(d.address || "")}" ${lock}></label>
+          ${this._xpoeLoginFields(d)}
+          <p class="sub">If the switch's login was never changed, leave the username and password empty. A login entered here is stored on the XP-Master, not in Home Assistant.</p>`;
+      }
+      action = `<button class="btn" data-action="confirm-xpoe-add" ${lock}>${this._busy ? "Adding…" : "Add switch"}</button>`;
+    } else if (d.kind === "xpoe-login") {
+      const name = esc(this._mini(d.entry, d.uid)?.name || d.uid);
+      title = `Log in to ${name} again`;
+      body = `<p>The login of ${name} was changed on the switch, so it cannot be reached. Enter the new login to reconnect it.</p>
+        ${this._xpoeLoginFields(d)}
+        <p class="sub">If the switch is back on its default login, leave both fields empty. A login entered here is stored on the XP-Master, not in Home Assistant.</p>`;
+      action = `<button class="btn" data-action="confirm-xpoe-login" ${this._busy ? "disabled" : ""}>${this._busy ? "Connecting…" : "Connect"}</button>`;
+    } else if (d.kind === "xpoe-ports") {
+      title = `Port settings of ${esc(this._mini(d.entry, d.uid)?.name || d.uid)}`;
+      body = this._xpoePortsBody(d);
+      if (d.ports?.web_url) action = `<button class="btn" data-action="xpoe-open-page">Open the switch's settings page</button>`;
+    } else if (d.kind === "xpoe-trust") {
+      const name = esc(this._mini(d.entry, d.uid)?.name || d.uid);
+      title = `Trust the new certificate of ${name}?`;
+      body = `<p>The switch's security certificate has changed. If the switch was replaced, reset or has just updated itself, trust the new certificate to restore control of its lights.</p>
+        <p class="sub">If the reason for the change is unknown, check the network before continuing.</p>`;
+      action = `<button class="btn" data-action="confirm-xpoe-trust" ${this._busy ? "disabled" : ""}>Trust the new certificate</button>`;
     }
     // Redrawn on every tick or slider change: the dialog and its list stay where they were scrolled.
     const scrolled = [".dialog", ".members"].map((sel) => [sel, host.querySelector(sel)?.scrollTop]);
     host.innerHTML = `
       <div class="scrim" data-action="scrim">
-        <div class="dialog" role="dialog" aria-modal="true">
+        <div class="dialog ${d.kind === "xpoe-ports" ? "wide" : ""}" role="dialog" aria-modal="true">
           <div class="dialog-head"><h2>${title}</h2>
             <button class="icon-btn" data-action="close-dialog" title="Close"><ha-icon icon="mdi:close"></ha-icon></button></div>
           ${body}
@@ -3377,6 +3855,8 @@ const STYLE = `
   .card-head { display: flex; align-items: center; gap: 12px; }
   .head-icon { --mdc-icon-size: 28px; color: var(--primary-color); flex: none; }
   .head-icon.mini-icon { --mdc-icon-size: 40px; margin: -6px -4px; } /* tall drawing: larger box */
+  /* An X-PoE switch: assets/x-poe.svg whole, tile and drawing (XPOE_SVG) */
+  .xpoe-icon { flex: none; width: 36px; height: 36px; margin: -4px 0; display: block; }
   .grow { flex: 1; min-width: 0; }
   h2, h3, h4 { margin: 0; font-weight: 500; }
   h2 { font-size: 20px; } h3 { font-size: 17px; } h4 { font-size: 14px; margin: 16px 0 8px; }
@@ -3668,6 +4148,7 @@ const STYLE = `
   .btn.secondary { background: none; color: var(--primary-color); }
   .btn.danger { background: var(--bad); color: #fff; }
   .menu { display: flex; flex-direction: column; margin: 4px -12px 0; }
+  .facts + .menu { margin-top: 20px; } /* a switch's Manage… dialog: a line's space between its facts and its items */
   .menu-item { display: flex; align-items: flex-start; gap: 14px; text-align: left; font: inherit; color: inherit; background: none;
     border: 0; border-radius: 10px; padding: 10px 12px; cursor: pointer; }
   .menu-item:hover:not(:disabled) { background: rgba(127, 127, 127, .14); }
@@ -3722,6 +4203,14 @@ const STYLE = `
   .scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: grid; place-items: center; z-index: 10; padding: 16px; }
   .dialog { background: var(--card); color: var(--primary-text-color); border-radius: 16px; padding: 20px 24px; width: 100%; max-width: 460px;
     box-shadow: 0 10px 40px rgba(0, 0, 0, .3); max-height: calc(100% - 32px); overflow-y: auto; }
+  .dialog.wide { max-width: 620px; }
+  .xpoe-ports { display: flex; flex-direction: column; gap: 10px; margin: 12px 0 8px; }
+  .xpoe-port { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .xpoe-port-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+  .xpoe-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+  .xpoe-table th, .xpoe-table td { text-align: left; vertical-align: top; padding: 4px 8px 4px 0; overflow-wrap: anywhere; }
+  .xpoe-table thead th { font-size: 12px; font-weight: 500; color: var(--secondary-text-color); }
+  .xpoe-table tbody th { width: 30%; font-size: 12px; font-weight: 400; color: var(--secondary-text-color); }
   .dialog-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
   .dialog-head h2 { flex: 1; font-size: 18px; }
   .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }

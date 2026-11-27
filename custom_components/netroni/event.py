@@ -32,7 +32,11 @@ async def async_setup_entry(
         entry,
         hub,
         async_add_entities,
-        lambda config: {m["uid"]: (lambda uid=m["uid"]: PortIdentifiedEvent(hub, uid)) for m in config.get("minis", [])},
+        lambda config: {
+            m["uid"]: (lambda uid=m["uid"]: PortIdentifiedEvent(hub, uid))
+            for m in config.get("minis", [])
+            if hub.mini_can(m, "port_identified")  # an X-PoE switch has no port that signals
+        },
     )
     async_track(
         entry,
