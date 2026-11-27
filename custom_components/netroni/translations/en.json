@@ -84,6 +84,19 @@
         "name": "Connection"
       }
     },
+    "sensor": {
+      "port_power": {
+        "name": "Port {port} power"
+      },
+      "port_load": {
+        "name": "Port {port} load",
+        "state": {
+          "none": "Nothing connected",
+          "ok": "OK",
+          "too_high": "Too high"
+        }
+      }
+    },
     "update": {
       "firmware": {
         "name": "Firmware"
@@ -201,6 +214,67 @@
           "replaced_differ": "{new} took the place of the old X-Pack, but buttons {inputs} did not keep their set-up when read back. Check them in the Netroni panel."
         }
       }
+    },
+    "xpoe_offline": {
+      "title": "{name} is offline",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name} is offline",
+            "description": "The XP-Master cannot reach the X-PoE switch {name}, so its lights cannot be controlled.\n\nCheck that the switch has power and that its network cable is connected. This message disappears when the switch is back online.\n\nIf {name} was removed on purpose, remove it from the XP-Master. Its lights and their names will be deleted, and the switch will not be added again automatically.",
+            "submit": "Remove X-PoE switch"
+          }
+        },
+        "abort": {
+          "not_loaded": "The XP-Master is not connected. Try again when it is online.",
+          "resolved": "This X-PoE switch is back online or was already removed.",
+          "remove_failed": "The XP-Master could not remove it: {error}"
+        }
+      }
+    },
+    "xpoe_certificate": {
+      "title": "The security certificate of {name} has changed",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Trust the new certificate of {name}?",
+            "description": "The security certificate of the X-PoE switch {name} has changed. The XP-Master has stopped communicating with it, so its lights cannot be controlled.\n\nIf the switch was replaced, reset or has just updated itself, trust the new certificate to restore control of its lights. If the reason for the change is unknown, check the network before continuing.",
+            "submit": "Trust the new certificate"
+          }
+        },
+        "abort": {
+          "not_loaded": "The XP-Master is not connected. Try again when it is online.",
+          "resolved": "Nothing left to do: the switch is back online or was removed.",
+          "trust_failed": "The new certificate could not be trusted: {error}"
+        }
+      }
+    },
+    "xpoe_login": {
+      "title": "{name} requires a new login",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Log in to {name} again",
+            "description": "The login of the X-PoE switch {name} was changed. The XP-Master cannot reach it, so its lights cannot be controlled.\n\nEnter the switch's new username and password to reconnect it. The login is stored on the XP-Master, not in Home Assistant. If the switch is back on its default login, leave both fields empty.",
+            "data": {
+              "username": "Username",
+              "password": "Password"
+            },
+            "submit": "Connect"
+          }
+        },
+        "error": {
+          "login_failed": "The switch could not be connected: {error}"
+        },
+        "abort": {
+          "not_loaded": "The XP-Master is not connected. Try again when it is online.",
+          "resolved": "Nothing left to do: the switch is back online or was removed."
+        }
+      }
+    },
+    "xpoe_address": {
+      "title": "Another switch responds at the address of {name}",
+      "description": "The XP-Master found a different X-PoE switch at the network address of {name} and has stopped controlling the lights of {name}.\n\nNo action is needed if {name} is only temporarily away: it will be found again automatically when it is back on the network, and this message will disappear. If it was replaced by another switch, remove {name} in the Netroni panel."
     },
     "restore": {
       "title": "Restore the settings of {name}?",

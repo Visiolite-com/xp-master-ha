@@ -35,7 +35,15 @@ from .panel import PANEL_URL_PATH, async_setup_panel
 from .sync import async_setup_label_sync
 from .websocket import async_setup_websocket
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.EVENT, Platform.LIGHT, Platform.SCENE, Platform.UPDATE]
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.EVENT,
+    Platform.LIGHT,
+    Platform.SCENE,
+    Platform.SENSOR,  # an X-PoE switch's lights: load and power; none without a switch
+    Platform.UPDATE,
+]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -136,7 +144,9 @@ async def async_remove_config_entry_device(
     mini = hub.mini(uid)
     if mini is None:
         return True  # the XP-Master no longer has it
-    if mini.get("online", True):
+    # An X-PoE switch is online whenever it has power: the XP-Master removes it as it is, and does
+    # not add it again by itself.
+    if mini.get("online", True) and not hub.is_xpoe(mini):
         raise HomeAssistantError(
             f"{mini['name']} is still connected. Disconnect it first, or use Factory reset (Configure) "
             "to start it afresh."

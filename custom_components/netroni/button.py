@@ -30,11 +30,13 @@ async def async_setup_entry(
             **{
                 f"{m['uid']}/{port}": (lambda uid=m["uid"], port=port: IdentifyPortButton(hub, uid, port))
                 for m in config.get("minis", [])
+                if hub.mini_can(m, "identify")
                 for port in range(1, PORTS_PER_MINI + 1)
             },
             **{
                 f"{m['uid']}/restart": (lambda uid=m["uid"]: RestartMiniButton(hub, uid))
                 for m in config.get("minis", [])
+                if hub.mini_can(m, "restart")  # an X-PoE switch can't be restarted from here
             },
         },
     )

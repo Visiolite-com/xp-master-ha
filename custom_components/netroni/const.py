@@ -7,6 +7,11 @@ CONF_FINGERPRINT = "fingerprint"  # remote access: the XP-Master's certificate, 
 CONF_NEXT_FINGERPRINT = "next_fingerprint"  # its next one while its keys are renewed, accepted too
 CONF_TOKEN = "token"  # remote access: this Home Assistant's own token, from the pairing
 MANUFACTURER = "Visiolite"
+# An Amatis X-PoE switch: the XP-Master shows it as one of its XP-Minis (xp-master docs/x-poe.md).
+FEATURE_XPOE = "xpoe"  # in hello's features: this XP-Master knows X-PoE switches
+PRODUCT_X_POE = 32769  # a mini's "product" (0x8001); an XP-Mini has none
+XPOE_MANUFACTURER = "Amatis"
+XPOE_MODEL = "X-PoE"
 API_VERSION = 3  # Netroni service API this integration speaks
 # The Netroni service's API token, mounted into the Home Assistant container on an XP-Master
 TOKEN_FILE = "/run/netroni/api-token"
