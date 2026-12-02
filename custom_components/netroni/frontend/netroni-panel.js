@@ -122,8 +122,13 @@ const KNX_LAYOUT_ROWS = [
   ["dim", "Dimming", "mdi:gesture-tap-hold", "while a button is held"],
   ["kelvin", "Colour temperature", "mdi:thermometer", "tunable white"],
   ["kelvin_state", "Colour temperature status", "mdi:thermometer", "back to KNX"],
-  ["scenes", "Scene on / off", "mdi:palette-outline", "each scene its own"],
+  ["scenes", "Scene recall / off", "mdi:palette-outline", "each scene its own"],
 ];
+/** A KNX group address as one number: 1/2/3, 1/515 and 2563 are the same address. */
+const knxNumber = (a) => {
+  const p = String(a).split("/").map(Number);
+  return p.length === 3 ? (p[0] << 11) | (p[1] << 8) | p[2] : p.length === 2 ? (p[0] << 11) | p[1] : p[0];
+};
 const KNX_FUNCTIONS = {
   lights: (l) => ["switch", "switch_state", "brightness", "brightness_state", "dim", ...(l?.kind === "tunable_white" ? ["kelvin", "kelvin_state"] : [])],
   groups: () => ["switch", "switch_state", "level", "level_state", "dim"],
@@ -715,6 +720,12 @@ class NetroniPanel extends HTMLElement {
       case "knx-clear":
         this._clearKnx(d.entry);
         break;
+      case "knx-scene-address":
+        this._saveKnxSceneAddress(d.entry);
+        break;
+      case "knx-populate":
+        this._populateKnx(d.entry, d.kind, d.id);
+        break;
       case "knx-addresses-save":
         this._saveKnxAddresses(d.entry, d.kind, d.id);
         break;
@@ -886,8 +897,17 @@ class NetroniPanel extends HTMLElement {
       this._renderMain();
       return;
     }
+    if (el.dataset?.action === "knx-connection") {
+      const field = this.shadowRoot.getElementById(`knx-gateway-${el.dataset.entry}`)?.closest(".knx-gateway-field");
+      if (field) field.hidden = !el.value.startsWith("tunneling");
+      return;
+    }
     if (el.dataset?.action === "knx-enabled") {
       this._setKnx(el.dataset.entry, { enabled: el.checked });
+    }
+    if (el.dataset?.action === "knx-thing-on") {
+      this._setKnxThingOn(el.dataset.entry, el.dataset.kind, el.dataset.id, el.checked);
+      return;
     }
     if (el.dataset?.action === "control-enabled") {
       this._setControl(el.dataset.entry, { enabled: el.checked });
@@ -1471,7 +1491,7 @@ class NetroniPanel extends HTMLElement {
       }
     }
     // Not while an MQTT or circadian field is being typed in: drawing again would lose it.
-    const typing = this.shadowRoot.activeElement?.closest?.(".mqtt-form, .control-form, .knx-form, .knx-edit, .knx-layout, .circadian-form");
+    const typing = this.shadowRoot.activeElement?.closest?.(".mqtt-form, .control-form, .knx-form, .knx-edit, .knx-layout, .knx-scene-address, .circadian-form");
     if (changed && this._tab === "settings" && !typing) this._renderMain();
   }
 
@@ -1538,9 +1558,14 @@ class NetroniPanel extends HTMLElement {
 
   async _saveKnx(entry) {
     const value = (name) => this.shadowRoot.getElementById(`knx-${name}-${entry}`)?.value.trim() ?? "";
-    const fields = { connection: value("connection"), gateway: value("gateway"), individual_address: value("address"),
-      scene_address: value("scenes") };
+    const connection = value("connection");
+    const fields = { connection, gateway: connection.startsWith("tunneling") ? value("gateway") : "", individual_address: value("address") };
     if (await this._setKnx(entry, fields)) this._toast("KNX settings saved");
+  }
+
+  async _saveKnxSceneAddress(entry) {
+    const value = this.shadowRoot.getElementById(`knx-scenes-${entry}`)?.value.trim() ?? "";
+    if (await this._setKnx(entry, { scene_address: value })) this._toast(value ? "Scene address saved" : "Scene address removed");
   }
 
   async _scanKnx(entry) {
@@ -1562,6 +1587,8 @@ class NetroniPanel extends HTMLElement {
     const set = (name, v) => { const el = this.shadowRoot.getElementById(`knx-${name}-${entry}`); if (el) el.value = v; };
     const connection = g.tunneling_tcp ? "tunneling_tcp" : g.tunneling ? "tunneling" : "routing";
     set("connection", connection);
+    const field = this.shadowRoot.getElementById(`knx-gateway-${entry}`)?.closest(".knx-gateway-field");
+    if (field) field.hidden = !connection.startsWith("tunneling");
     set("gateway", connection === "routing" ? "" : g.port && g.port !== 3671 ? `${g.address}:${g.port}` : g.address);
     this._toast(`${g.name}: press Save to use it`);
   }
@@ -1598,6 +1625,78 @@ class NetroniPanel extends HTMLElement {
       this._knx[entry] = await this._call({ type: "netroni/knx_clear", entry_id: entry });
       this._knxEdit = null;
       this._toast("All KNX group addresses removed");
+    } catch {}
+    this._renderMain();
+  }
+
+  /** The addresses the next free number n gives a thing in the layout tool's layout: n is the first one
+   * free in every middle group the thing would use (from 1; a scene's 0 is the scene address), and a
+   * scene gets the first KNX scene number not taken. null when the layout isn't valid. */
+  _knxNext(entry, kind, id) {
+    const status = this._knx[entry];
+    const tool = (this._knxTool[entry] ||= { main: 1, middles: { ...KNX_LAYOUT }, replace: false });
+    const { main, middles } = tool;
+    const values = Object.values(middles);
+    if (!Number.isInteger(main) || main < 0 || main > 31
+      || values.some((v) => !Number.isInteger(v) || v < 0 || v > 7) || new Set(values).size !== values.length) return null;
+    const used = new Set();
+    const numbers = new Set();
+    const add = (a) => { if (typeof a === "string" && a) used.add(knxNumber(a)); };
+    for (const k of ["lights", "groups", "scenes"]) {
+      for (const [thing, fns] of Object.entries(status?.[k] || {})) {
+        if (k === kind && thing === id) continue; // its own: replaced
+        for (const [f, a] of Object.entries(fns)) f === "number" ? numbers.add(a) : add(a);
+      }
+    }
+    Object.values(status?.circadian || {}).forEach(add);
+    add(status?.scene_address);
+    const item = kind === "lights" ? this._master(entry)?.lights?.find((l) => l.id === id) : null;
+    const as = { level: "brightness", level_state: "brightness_state" };
+    const functions = kind === "scenes" ? ["switch"] : KNX_FUNCTIONS[kind](item);
+    const middleOf = (f) => (kind === "scenes" ? middles.scenes : middles[as[f] || f]);
+    for (let n = 1; n <= 255; n++) {
+      if (functions.some((f) => used.has(knxNumber(`${main}/${middleOf(f)}/${n}`)))) continue;
+      const out = Object.fromEntries(functions.map((f) => [f, `${main}/${middleOf(f)}/${n}`]));
+      if (kind === "scenes") {
+        const number = Array.from({ length: 64 }, (_, i) => i + 1).find((x) => !numbers.has(x));
+        if (number) out.number = number;
+      }
+      return out;
+    }
+    return null;
+  }
+
+  /** Fill in the open form with the next free addresses (kept only with Save). */
+  _populateKnx(entry, kind, id) {
+    const form = this.shadowRoot.querySelector(`.knx-edit[data-key="${CSS.escape(`${kind}|${id}`)}"]`);
+    if (!form) return;
+    const next = this._knxNext(entry, kind, id);
+    if (!next) {
+      this._toast("Check the address layout: a main group from 0 to 31, and each function its own middle group from 0 to 7");
+      return;
+    }
+    form.querySelectorAll("input[data-function]").forEach((el) => {
+      if (next[el.dataset.function] !== undefined) el.value = next[el.dataset.function];
+    });
+  }
+
+  /** A row's switch. Off: its addresses are kept, KNX no longer uses them. On: back in use, or, with no
+   * addresses yet, the next free ones in the layout. */
+  async _setKnxThingOn(entry, kind, id, on) {
+    try {
+      if (on && !Object.keys(this._knx[entry]?.[kind]?.[id] || {}).length) {
+        const next = this._knxNext(entry, kind, id);
+        if (!next) {
+          this._toast("Check the address layout: a main group from 0 to 31, and each function its own middle group from 0 to 7");
+          this._renderMain();
+          return;
+        }
+        this._knx[entry] = await this._call({ type: "netroni/knx_set_addresses", entry_id: entry, kind, thing: id, addresses: next });
+      }
+      const isOff = (this._knx[entry]?.off?.[kind] || []).includes(id);
+      if (isOff === on) {
+        this._knx[entry] = await this._call({ type: "netroni/knx_set_off", entry_id: entry, kind, thing: id, off: !on });
+      }
     } catch {}
     this._renderMain();
   }
@@ -1657,22 +1756,16 @@ class NetroniPanel extends HTMLElement {
         ${this._admin ? `<div class="actions left"><button class="btn secondary" data-action="knx-scan" data-entry="${entry}" ${scan?.scanning ? "disabled" : ""}>Search the network</button></div>` : ""}
         ${found}
         <div class="field-row">
-          <label class="field"><span>Connection</span><select id="knx-connection-${entry}" ${lock}>
+          <label class="field"><span>Connection</span><select id="knx-connection-${entry}" data-action="knx-connection" data-entry="${entry}" ${lock}>
             ${option("automatic", "Automatic (the first one found)")}${option("tunneling", "Tunnelling (UDP)")}${option("tunneling_tcp", "Tunnelling (TCP)")}${option("routing", "Routing (multicast)")}
           </select></label>
-          <label class="field"><span>KNX IP interface (for tunnelling)</span>
+          <label class="field knx-gateway-field" ${status.connection.startsWith("tunneling") ? "" : "hidden"}><span>KNX IP interface</span>
             <input id="knx-gateway-${entry}" value="${esc(status.gateway)}" placeholder="e.g. 192.168.1.30" autocomplete="off" ${lock}></label>
-        </div>
-        <div class="field-row">
           <label class="field"><span>Individual address on KNX (optional)</span>
             <input id="knx-address-${entry}" value="${esc(status.individual_address)}" placeholder="e.g. 1.1.250" autocomplete="off" ${lock}></label>
-          <label class="field"><span>Scene address (KNX scene numbers)</span>
-            <input id="knx-scenes-${entry}" value="${esc(status.scene_address)}" placeholder="e.g. 1/7/0" autocomplete="off" ${lock}></label>
         </div>
         <div class="knx-help"><ha-icon icon="mdi:information-outline"></ha-icon>
           <div><b>Individual address:</b> the XP-Master's own address on the KNX bus, like 1.1.250. With tunnelling, leave it empty and the interface picks one; fill it in only if the ETS project reserves a tunnel for the XP-Master. With routing, give it a free address on the line.</div></div>
-        <div class="knx-help"><ha-icon icon="mdi:information-outline"></ha-icon>
-          <div><b>Why a scene address?</b> KNX buttons and visualisations usually recall scenes by number (1 to 64), all sent to one shared address. The XP-Master listens there and recalls the scene with that number; each scene's number is shown in its row under Group addresses. Without it, KNX can still turn a scene on or off through the scene's own address.</div></div>
         ${this._admin ? `<div class="actions left"><button class="btn" data-action="knx-save" data-entry="${entry}">Save</button></div>` : ""}
       </div>
       ${this._knxAddresses(master, status)}`;
@@ -1684,7 +1777,7 @@ class NetroniPanel extends HTMLElement {
     const key = `open:${entry}/knx-addresses`;
     const open = this._collapsed.has(key);
     const total = (master.lights || []).length + (master.groups || []).length + (master.scenes || []).length;
-    const done = ["lights", "groups", "scenes"].reduce((n, k) => n + Object.keys(status[k] || {}).length, 0);
+    const done = ["lights", "groups", "scenes"].reduce((n, k) => n + Object.keys(status[k] || {}).filter((id) => !(status.off?.[k] || []).includes(id)).length, 0);
     const head = `
       <div class="fold-head fold knx-head" data-action="collapse" data-key="${esc(key)}" role="button" aria-expanded="${open}">
         <ha-icon class="fold-chevron" icon="${open ? "mdi:chevron-down" : "mdi:chevron-right"}"></ha-icon>
@@ -1711,7 +1804,15 @@ class NetroniPanel extends HTMLElement {
         ${this._admin ? this._knxLayoutTool(entry, status) : ""}
         ${section("Lights", "mdi:lightbulb-outline", lights)}
         ${section("Groups", "mdi:lightbulb-group-outline", groups)}
-        ${section("Scenes", "mdi:palette-outline", scenes)}
+        ${scenes.length ? `
+      <div class="knx-group-title"><ha-icon icon="mdi:palette-outline"></ha-icon>Scenes<span>${scenes.length}</span></div>
+      <div class="knx-scene-address">
+        <div class="grow"><div>Scene numbers arrive on</div>
+          <div class="sub">KNX buttons and visualisations usually recall a scene by its number (1 to 64), all sent to this one address.</div></div>
+        <input id="knx-scenes-${entry}" class="knx-scene-input" value="${esc(status.scene_address)}" placeholder="e.g. 1/7/0" autocomplete="off" spellcheck="false" ${this._admin ? "" : "disabled"}>
+        ${this._admin ? `<button class="btn secondary small" data-action="knx-scene-address" data-entry="${entry}">Save</button>` : ""}
+      </div>
+      <div class="knx-list">${scenes.join("")}</div>` : ""}
         ${section("Circadian", "sun", circadian)}
       </div>`;
   }
@@ -1753,10 +1854,7 @@ class NetroniPanel extends HTMLElement {
             ${any ? `<button class="btn secondary knx-clear" data-action="knx-clear" data-entry="${entry}">Clear all</button>` : ""}
           </div>
         </div>
-        <div class="knx-layout-rows">${rows}
-          <div class="knx-layout-foot"><span class="knx-seg locked" data-main="${entry}">${tool.main}</span><i>/</i><span class="knx-seg locked" data-scene-middle="${entry}">${tool.middles.scenes}</span><i>/</i><span class="knx-seg locked">0</span>
-            receives KNX scene numbers</div>
-        </div>
+        <div class="knx-layout-rows">${rows}</div>
       </div>`;
   }
 
@@ -1767,26 +1865,39 @@ class NetroniPanel extends HTMLElement {
     const key = `${kind}|${id}`;
     const editing = this._knxEdit === `${entry}|${key}`;
     const functions = KNX_FUNCTIONS[kind](item);
+    // A scene's own address is 1 bit (on: recall, off: scene off); its number goes on the shared scene address.
+    const label = (f) => (kind === "scenes" && f === "switch" ? "Recall / off (1 bit: on recalls, off turns the scene off)"
+      : kind === "scenes" && f === "number" ? `KNX scene number (1-64), sent to the scene address${status.scene_address ? ` ${status.scene_address}` : ""}`
+        : KNX_LABELS[f]);
+    const short = (f) => (kind === "scenes" && f === "switch" ? "Recall / off" : KNX_SHORT[f]);
     const chips = functions.filter((f) => have[f] !== undefined).map((f) => `
-      <span class="knx-chip ${f.endsWith("_state") ? "state" : ""}" title="${esc(KNX_LABELS[f])}">
-        <em>${KNX_SHORT[f]}</em>${esc(f === "number" ? `scene ${have[f]}` : have[f])}</span>`).join("");
+      <span class="knx-chip ${f.endsWith("_state") ? "state" : ""}" title="${esc(label(f))}">
+        <em>${short(f)}</em>${esc(f === "number" ? `scene ${have[f]}${status.scene_address ? ` on ${status.scene_address}` : ""}` : have[f])}</span>`).join("");
     const iconHtml = icon === "sun" ? sunSvg("knx-row-icon") : `<ha-icon class="knx-row-icon" icon="${icon}"></ha-icon>`;
+    // The switch: on unless taken off KNX (without addresses yet too: Fill in gives them some).
+    const off = kind !== "circadian" && (status.off?.[kind] || []).includes(id);
+    const on = !off;
+    const toggle = kind === "circadian" ? "<span></span>" : `<label class="tw knx-on" title="${on ? "On KNX" : "Not on KNX"}">
+      <input type="checkbox" data-action="knx-thing-on" data-entry="${entry}" data-kind="${kind}" data-id="${esc(id)}"
+        aria-label="${esc(name)} on KNX" ${on ? "checked" : ""} ${this._admin ? "" : "disabled"}><span class="switch"></span></label>`;
     const form = editing ? `
       <div class="knx-edit" data-key="${esc(key)}">
         <div class="knx-grid">${functions.map((f) => `
-          <label class="field"><span>${KNX_LABELS[f]}</span><input data-function="${f}" value="${esc(have[f] ?? "")}"
+          <label class="field"><span>${esc(label(f))}</span><input data-function="${f}" value="${esc(have[f] ?? "")}"
             placeholder="${f === "number" ? "1-64" : "e.g. 1/0/1"}" autocomplete="off" spellcheck="false"></label>`).join("")}</div>
         <div class="actions left"><button class="btn small" data-action="knx-addresses-save" data-entry="${entry}" data-kind="${kind}" data-id="${esc(id)}">Save</button>
           <button class="btn secondary small" data-action="knx-addresses-edit" data-entry="${entry}" data-key="">Cancel</button>
+          ${kind !== "circadian" ? `<button class="btn secondary small knx-populate" data-action="knx-populate" data-entry="${entry}" data-kind="${kind}" data-id="${esc(id)}"
+            title="The next free addresses in the address layout"><ha-icon icon="mdi:auto-fix"></ha-icon>Fill in</button>` : ""}
           ${Object.keys(have).length ? `<button class="btn secondary small knx-clear knx-clear-one" data-action="knx-addresses-clear" data-entry="${entry}" data-kind="${kind}" data-id="${esc(id)}">
             <ha-icon icon="mdi:eraser"></ha-icon>Clear</button>` : ""}</div>
       </div>` : "";
     return `
-      <div class="knx-item ${editing ? "editing" : ""}">
+      <div class="knx-item ${editing ? "editing" : ""} ${off ? "off" : ""}">
         <div class="knx-item-row">
-          ${iconHtml}
+          ${toggle}${iconHtml}
           <div class="knx-item-name"><div>${esc(name)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
-          <div class="knx-chips">${chips || `<span class="knx-none">Not on KNX</span>`}</div>
+          <div class="knx-chips">${chips ? `${off ? `<span class="knx-none">Off</span>` : ""}${chips}` : `<span class="knx-none">${off || kind === "circadian" ? "Not on KNX" : "No addresses yet"}</span>`}</div>
           ${this._admin && !editing ? `<button class="icon-btn knx-edit-btn" data-action="knx-addresses-edit" data-entry="${entry}" data-key="${esc(key)}"
             title="Edit ${esc(name)}'s addresses" aria-label="Edit ${esc(name)}'s addresses"><ha-icon icon="mdi:pencil-outline"></ha-icon></button>` : ""}
         </div>${form}
@@ -3917,7 +4028,7 @@ const STYLE = `
   .knx-list { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); }
   .knx-item + .knx-item { border-top: 1px solid var(--line); }
   .knx-item.editing { background: color-mix(in srgb, var(--primary-color) 4%, var(--card)); }
-  .knx-item-row { display: grid; grid-template-columns: 22px minmax(130px, 210px) 1fr 32px; align-items: center; gap: 14px;
+  .knx-item-row { display: grid; grid-template-columns: 36px 22px minmax(130px, 210px) 1fr 32px; align-items: center; gap: 14px;
     min-height: 32px; padding: 9px 10px 9px 14px; }
   .knx-row-icon { --mdc-icon-size: 20px; width: 20px; height: 20px; color: var(--secondary-text-color); }
   svg.knx-row-icon { color: var(--warning-color, #ffa600); }
@@ -3942,9 +4053,21 @@ const STYLE = `
   .knx-layout-row.state .knx-seg.edit:focus { background: var(--card); border-color: var(--success-color, #43a047); }
   .knx-none { font-size: 12.5px; color: var(--secondary-text-color); opacity: .8; }
   .knx-edit-btn { width: 32px; height: 32px; --mdc-icon-size: 18px; }
-  .knx-edit { padding: 2px 14px 14px 50px; }
+  .knx-on { margin-top: 0; }
+  .knx-gateway-field[hidden] { display: none; }
+  .knx-scene-address { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 10px; padding: 12px 14px;
+    border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+  .knx-scene-address .grow { flex: 1 1 260px; min-width: 0; }
+  .knx-scene-input { width: 110px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card);
+    color: var(--primary-text-color); font: 500 14px var(--code-font-family, ui-monospace, monospace); }
+  .knx-scene-input:focus { outline: none; border-color: var(--primary-color); }
+  .knx-item.off .knx-chip { opacity: .45; }
+  .knx-item.off .knx-row-icon { opacity: .5; }
+  .knx-edit .knx-populate { display: inline-flex; align-items: center; gap: 5px; }
+  .knx-populate ha-icon { --mdc-icon-size: 16px; }
+  .knx-edit { padding: 2px 14px 14px 100px; }
   .knx-edit .actions { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .knx-edit .knx-clear-one { margin-left: auto; color: var(--bad); display: inline-flex; align-items: center; gap: 5px; }
+  .knx-edit .knx-clear-one { color: var(--bad); display: inline-flex; align-items: center; gap: 5px; }
   .knx-clear-one ha-icon { --mdc-icon-size: 16px; }
   .knx-help + .knx-help { margin-top: 6px; }
   .knx-help { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0 4px; padding: 10px 12px; border-radius: 12px;
@@ -3957,8 +4080,8 @@ const STYLE = `
   .knx-grid .field input { font-family: var(--code-font-family, ui-monospace, monospace); }
   @container knx (max-width: 640px) {
     .knx-layout { grid-template-columns: 1fr; gap: 14px; padding: 16px 14px; }
-    .knx-item-row { grid-template-columns: 22px 1fr 32px; row-gap: 8px; }
-    .knx-chips { grid-column: 2 / 3; grid-row: 2; }
+    .knx-item-row { grid-template-columns: 36px 22px 1fr 32px; row-gap: 8px; }
+    .knx-chips { grid-column: 2 / 4; grid-row: 2; }
     .knx-edit { padding-left: 14px; }
   }
   @container knx (max-width: 420px) {

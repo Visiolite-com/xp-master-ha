@@ -81,6 +81,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_knx_status,
         ws_knx_set,
         ws_knx_set_addresses,
+        ws_knx_set_off,
         ws_knx_scan,
         ws_knx_fill,
         ws_knx_clear,
@@ -1174,7 +1175,29 @@ async def ws_knx_set_addresses(hass: HomeAssistant, connection: websocket_api.Ac
     """One light's, group's or scene's KNX group addresses (all of them), or circadian's."""
     try:
         status = await _hub(hass, msg["entry_id"]).client.call(
-            "knx/set_addresses", kind=msg["kind"], id=msg["thing"], addresses=msg["addresses"])
+            "knx/set_addresses", kind=msg["kind"], thing=msg["thing"], addresses=msg["addresses"])
+    except NetroniError as err:
+        _error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], status)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "netroni/knx_set_off",
+        vol.Required("entry_id"): str,
+        vol.Required("kind"): vol.In(["lights", "groups", "scenes"]),
+        vol.Required("thing"): vol.All(str, vol.Length(min=1, max=100)),
+        vol.Required("off"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_knx_set_off(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """One light, group or scene off KNX for now (its addresses kept), or back on."""
+    try:
+        status = await _hub(hass, msg["entry_id"]).client.call(
+            "knx/set_off", kind=msg["kind"], thing=msg["thing"], off=msg["off"])
     except NetroniError as err:
         _error(connection, msg["id"], err)
         return
