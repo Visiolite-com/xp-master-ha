@@ -224,6 +224,9 @@ class NetroniPanel extends HTMLElement {
     this._artnet = {}; // entry_id -> netroni/artnet_status result, or {failed}
     this._mqtt = {}; // entry_id -> netroni/mqtt_status result, or {failed}
     this._control = {}; // entry_id -> netroni/control_status result, or {failed}
+    this._rs485 = {}; // entry_id -> netroni/rs485_status result ({available: false} but on an IPCBOX), or {failed}
+    this._rs485Draft = {}; // entry_id -> {ch0_ch1, ch2_ch3}: the RS-485 pairs as chosen, before Save
+    this._rs485Restart = {}; // entry_id -> ms: saved with new ports, the service restarting since then
     this._knx = {}; // entry_id -> netroni/knx_status result, or {failed}
     this._knxScan = {}; // entry_id -> {scanning} | {gateways} | {failed}: the last search
     this._knxEdit = null; // "entry|kind|id" whose KNX addresses are open for editing
@@ -734,6 +737,17 @@ class NetroniPanel extends HTMLElement {
         break;
       case "control-save":
         this._saveControl(d.entry);
+        break;
+      case "rs485-use":
+        this._rs485Draft[d.entry] = { ...this._rs485Pairs(d.entry), [d.pair]: d.use };
+        this._renderMain();
+        break;
+      case "rs485-discard":
+        delete this._rs485Draft[d.entry];
+        this._renderMain();
+        break;
+      case "rs485-save":
+        this._saveRs485(d.entry);
         break;
       case "control-clear-password":
         this._setControl(d.entry, { password: "" }).then((ok) => ok && this._toast("Control systems password removed"));
@@ -1477,7 +1491,7 @@ class NetroniPanel extends HTMLElement {
   async _refreshArtnet() {
     let changed = false;
     for (const master of this._xpMasters) {
-      for (const [store, type] of [[this._artnet, "netroni/artnet_status"], [this._sacn, "netroni/sacn_status"], [this._mqtt, "netroni/mqtt_status"], [this._control, "netroni/control_status"], [this._knx, "netroni/knx_status"], [this._circadian, "netroni/circadian_status"]]) {
+      for (const [store, type] of [[this._artnet, "netroni/artnet_status"], [this._sacn, "netroni/sacn_status"], [this._mqtt, "netroni/mqtt_status"], [this._control, "netroni/control_status"], [this._rs485, "netroni/rs485_status"], [this._knx, "netroni/knx_status"], [this._circadian, "netroni/circadian_status"]]) {
         let status;
         try {
           status = await this._hass.callWS({ type, entry_id: master.entry_id });
@@ -1972,6 +1986,138 @@ class NetroniPanel extends HTMLElement {
       </div>`;
   }
 
+  // --- the RS-485 channels of an XP-Master with several (the IPCBOX-CM5) ---------------------------
+
+  /** The pairs as saved, with the choice not yet saved over them. */
+  _rs485Pairs(entry) {
+    const st = this._rs485[entry] || {};
+    return { ch0_ch1: st.ch0_ch1 || "data2", ch2_ch3: st.ch2_ch3 || "data2", ...(this._rs485Draft[entry] || {}) };
+  }
+
+  _rs485Summary(entry) {
+    const st = this._rs485[entry];
+    if (this._rs485Restart[entry]) return "Restarting with the new ports…";
+    if (!st) return "";
+    if (st.failed) return "Could not be read";
+    const ports = st.ports || [];
+    const whole = ports.filter((p) => p.dmx).length;
+    const alone = ports.length - whole;
+    const parts = [];
+    if (whole) parts.push(`${whole} port${whole === 1 ? "" : "s"} with DMX`);
+    if (alone) parts.push(`${alone} port${alone === 1 ? "" : "s"} with Visio-Link data only`);
+    return parts.join(" · ");
+  }
+
+  _rs485Section(master) {
+    const entry = master.entry_id;
+    const st = this._rs485[entry];
+    const restarting = this._rs485Restart[entry];
+    if (restarting && !st?.available) {  // the service is away while it restarts
+      return this._banner("info", "mdi:restart", "The Netroni service is restarting to start the ports this way. It is back in a few seconds.");
+    }
+    const lock = this._admin ? "" : "disabled";
+    const chosen = this._rs485Pairs(entry);
+    const changed = ["ch0_ch1", "ch2_ch3"].some((pair) => chosen[pair] !== (st[pair] || "data2"));
+    const running = st.ports || [];
+    // each channel's segment, and the devices online on it now (a whole port's on its first channel)
+    const segmentOf = {}, onlineOn = {};
+    for (const port of running) {
+      segmentOf[port.channels[0]] = port.segment;
+      for (const ch of port.channels) onlineOn[ch] = ch === port.channels[0] ? port.devices_online : 0;
+    }
+    const art = this._artnet[entry], sacn = this._sacn[entry];
+    const universes = (segment) => {
+      if (!segment) return "";
+      const parts = [];
+      if (art && !art.failed) parts.push(`Art-Net universe ${art.port_address + segment - 1}`);
+      if (sacn && !sacn.failed) parts.push(`sACN universe ${sacn.universe + segment - 1}`);
+      return parts.join(", ");
+    };
+    const terminal = (ch, role) => `
+      <div class="rs485-term rs485-${role}">
+        <div class="rs485-ch">${esc(ch)}</div>
+        <div class="rs485-role">${role === "dmx" ? "DMX" : "Data2"}</div>
+      </div>`;
+    const online = (ch) => {
+      const n = onlineOn[ch];
+      return n ? ` · ${n} device${n === 1 ? "" : "s"} online` : "";
+    };
+    const alonePort = (ch) => `<div class="rs485-port">Port ${esc(ch)}<div class="sub">Visio-Link data only${online(ch)}</div></div>`;
+    const pairs = { ch0_ch1: ["CH0", "CH1"], ch2_ch3: ["CH2", "CH3"] };
+    const blocks = [];
+    for (const [pair, [first, second]] of Object.entries(pairs)) {
+      const has = (st.channels || []).filter((ch) => ch === first || ch === second);
+      if (!has.length) continue;
+      if (!(st.pairs || []).includes(pair)) {  // only one channel of the pair is RS-485 here
+        blocks.push(`<div class="rs485-pair">
+          <div class="rs485-terms">${has.map((ch) => terminal(ch, "data2")).join("")}</div>
+          <div class="rs485-ports">${has.map(alonePort).join("")}</div>
+        </div>`);
+        continue;
+      }
+      const whole = chosen[pair] === "full";
+      const seg = (use, label) =>
+        `<button class="seg-btn ${chosen[pair] === use ? "active" : ""}" data-action="rs485-use" data-entry="${entry}" data-pair="${pair}" data-use="${use}" ${lock}>${label}</button>`;
+      const ports = whole
+        ? `<div class="rs485-port whole">Port ${first}+${second}<div class="sub">Visio-Link data and DMX${universes(segmentOf[first]) ? ` · ${universes(segmentOf[first])}` : ""}${online(first)}</div></div>`
+        : [first, second].map(alonePort).join("");
+      const moving = whole && onlineOn[second] ? `<div class="sub warn-text">${onlineOn[second]} device${onlineOn[second] === 1 ? " is" : "s are"} on ${second} now. Once ${second} sends DMX, connect ${onlineOn[second] === 1 ? "it" : "them"} to the ${first}+${second} cable.</div>` : "";
+      blocks.push(`<div class="rs485-pair">
+        <div class="rs485-terms">${terminal(first, "data2")}${terminal(second, whole ? "dmx" : "data2")}</div>
+        <div class="rs485-ports">${ports}</div>
+        <div class="seg">${seg("data2", "Data2+Data2")}${seg("full", "Data2+DMX")}</div>
+        ${whole ? `<div class="sub">Wiring: the Visio-Link cable's data pair (RJ45 pins 3 and 6) to ${first}, its DMX pair (pins 1 and 2) to ${second}, pins 7 and 8 to the GND of both.</div>` : ""}
+        ${moving}
+      </div>`);
+    }
+    return `
+      <div class="sub pad">Each RS-485 channel of this XP-Master can be a Visio-Link port of its own, with Visio-Link data only: it controls the X-Packs, sensors and XP-Minis on it. Two channels together can also be one Visio-Link port with DMX: the first carries the Visio-Link data, the second sends DMX to the XP-Minis on it.</div>
+      ${restarting ? this._banner("info", "mdi:restart", "The Netroni service is restarting to start the ports this way. It is back in a few seconds.") : ""}
+      <div class="rs485-board">${blocks.join("")}</div>
+      ${changed && this._admin ? `
+        <div class="rs485-save">
+          <div class="sub">Saving restarts the Netroni service, so the ports start this way. It is back in a few seconds, and it starts the same way after every reboot.</div>
+          <div class="actions left"><button class="btn" data-action="rs485-save" data-entry="${entry}">Save</button>
+            <button class="btn secondary" data-action="rs485-discard" data-entry="${entry}">Discard</button></div>
+        </div>` : ""}`;
+  }
+
+  async _saveRs485(entry) {
+    let result;
+    try {
+      result = await this._call({ type: "netroni/rs485_set", entry_id: entry, ...this._rs485Pairs(entry) });
+    } catch {
+      return;
+    }
+    delete this._rs485Draft[entry];
+    this._rs485[entry] = result;
+    if (result.restarting) {
+      this._rs485Restart[entry] = Date.now();
+      this._toast("Saved. The Netroni service is restarting with the new ports.");
+      setTimeout(() => this._rs485Back(entry), 4000);
+    } else {
+      this._toast("Saved");
+    }
+    this._renderMain();
+  }
+
+  /** After a restart for new ports: the ports as they run once the service is back (up to a minute). */
+  async _rs485Back(entry) {
+    const since = this._rs485Restart[entry];
+    if (!since) return;
+    let status = null;
+    try {  // the service restarts half a second after its reply: what answers now is the new one
+      status = await this._hass.callWS({ type: "netroni/rs485_status", entry_id: entry });
+    } catch {}
+    if (status?.available || Date.now() - since > 60000) {
+      delete this._rs485Restart[entry];
+      if (status) this._rs485[entry] = status;
+      this._renderMain();
+      return;
+    }
+    setTimeout(() => this._rs485Back(entry), 2000);
+  }
+
   async _setArtnet(entry, fields) {
     try {
       this._artnet[entry] = await this._call({ type: "netroni/artnet_set", entry_id: entry, ...fields });
@@ -2104,6 +2250,10 @@ class NetroniPanel extends HTMLElement {
           </div>`;
         })
         .join("")}`;
+    }
+    if (xpMaster && (this._rs485[entry]?.available || this._rs485Restart[entry])) {
+      html += this._fold(entry, "rs485", "mdi:ethernet", "Visio-Link ports", this._rs485Summary(entry),
+        () => this._rs485Section(master));
     }
     if (xpMaster) {
       html += this._fold(entry, "circadian", "sun", "Circadian lighting", this._circadianSummary(entry),
@@ -4262,6 +4412,21 @@ const STYLE = `
   .fold-icon { --mdc-icon-size: 22px; color: var(--secondary-text-color); }
   .fold-title { font-size: 16px; font-weight: 500; }
   .fold-body { padding: 0 0 8px 32px; }
+  .rs485-board { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0 12px; }
+  .rs485-pair { flex: 1 1 260px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+    background: rgba(127, 127, 127, .05); display: flex; flex-direction: column; gap: 10px; }
+  .rs485-terms { display: flex; gap: 8px; }
+  .rs485-term { flex: 1; border-radius: 8px; padding: 8px 10px; border: 2px solid var(--line); text-align: center; }
+  .rs485-term.rs485-data2 { border-color: var(--primary-color); }
+  .rs485-term.rs485-dmx { border-color: var(--warn); }
+  .rs485-ch { font-size: 15px; font-weight: 600; font-family: monospace; }
+  .rs485-role { font-size: 12px; color: var(--secondary-text-color); }
+  .rs485-term.rs485-dmx .rs485-role { color: var(--warn); }
+  .rs485-ports { display: flex; gap: 8px; }
+  .rs485-port { flex: 1; font-size: 14px; font-weight: 500; }
+  .rs485-port.whole { text-align: center; padding-top: 2px; border-top: 2px solid var(--line); }
+  .rs485-pair .seg { align-self: flex-start; }
+  .rs485-save { border-top: 1px solid var(--line); padding-top: 10px; }
   .sub-card { border: 1px solid var(--line); border-radius: 12px; padding: 2px 16px 6px; margin: 0 0 12px;
     background: rgba(127, 127, 127, .05); }
   .sub-card h4 { font-size: 16px; margin: 12px 0 2px; }

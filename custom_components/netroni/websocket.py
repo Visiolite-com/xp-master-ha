@@ -78,6 +78,8 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_mqtt_set,
         ws_control_status,
         ws_control_set,
+        ws_rs485_status,
+        ws_rs485_set,
         ws_knx_status,
         ws_knx_set,
         ws_knx_set_addresses,
@@ -1117,6 +1119,44 @@ async def ws_control_set(hass: HomeAssistant, connection: websocket_api.ActiveCo
     fields = {k: msg[k] for k in ("enabled", "port", "password") if k in msg}
     try:
         status = await _hub(hass, msg["entry_id"]).client.call("control/set", **fields)
+    except NetroniError as err:
+        _error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], status)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "netroni/rs485_status", vol.Required("entry_id"): str})
+@websocket_api.async_response
+async def ws_rs485_status(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """The RS-485 channels of an XP-Master with several (the IPCBOX-CM5): how each pair is used and the
+    Visio-Link ports running. available: false elsewhere, also from a service without rs485/get."""
+    try:
+        status = await _hub(hass, msg["entry_id"]).client.call("rs485/get")
+    except NetroniError as err:
+        if getattr(err, "code", None) == "unknown_command":
+            connection.send_result(msg["id"], {"available": False})
+            return
+        _error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], status)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "netroni/rs485_set",
+        vol.Required("entry_id"): str,
+        vol.Optional("ch0_ch1"): vol.In(["data2", "full"]),
+        vol.Optional("ch2_ch3"): vol.In(["data2", "full"]),
+    }
+)
+@websocket_api.async_response
+async def ws_rs485_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """How each pair of channels is used. Saved at once; when the ports change the Netroni service
+    restarts to start them so (restarting: true) and comes back by itself."""
+    fields = {k: msg[k] for k in ("ch0_ch1", "ch2_ch3") if k in msg}
+    try:
+        status = await _hub(hass, msg["entry_id"]).client.call("rs485/set", **fields)
     except NetroniError as err:
         _error(connection, msg["id"], err)
         return
