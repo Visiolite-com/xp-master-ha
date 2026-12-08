@@ -420,7 +420,7 @@ class NetroniPanel extends HTMLElement {
       this._updateCountdowns();
       if (this._ticks % MATTER_POLL_S === 0) this._refreshMatter();
     }
-    if (this._tab === "settings" && this._ticks % ARTNET_POLL_S === 0) this._refreshArtnet();
+    if ((this._tab === "settings" || this._tab === "installation") && this._ticks % ARTNET_POLL_S === 0) this._refreshArtnet();
     if (this._tab === "remote") {
       this._updateRemoteCountdowns();
       // While a pairing window is open, look often: the pairing appears as soon as it is made.
@@ -461,7 +461,7 @@ class NetroniPanel extends HTMLElement {
         this._renderMain();
         if (this._tab === "matter") this._refreshMatter();
         if (this._tab === "remote") this._refreshRemote();
-        if (this._tab === "settings") this._refreshArtnet();
+        if (this._tab === "settings" || this._tab === "installation") this._refreshArtnet();
         if (this._tab === "circadian") this._loadCircadian(true);
         if (this._tab === "dmx") this._startDmxPoll();
         else this._stopDmxPoll();
@@ -1506,7 +1506,7 @@ class NetroniPanel extends HTMLElement {
     }
     // Not while an MQTT or circadian field is being typed in: drawing again would lose it.
     const typing = this.shadowRoot.activeElement?.closest?.(".mqtt-form, .control-form, .knx-form, .knx-edit, .knx-layout, .knx-scene-address, .circadian-form");
-    if (changed && this._tab === "settings" && !typing) this._renderMain();
+    if (changed && (this._tab === "settings" || this._tab === "installation") && !typing) this._renderMain();
   }
 
   async _setMqtt(entry, fields) {
@@ -1986,6 +1986,23 @@ class NetroniPanel extends HTMLElement {
       </div>`;
   }
 
+  /** The universe an XP-Mini's DMX block is in, for Art-Net and sACN while they are on: the one set,
+   * plus its port's place among the ports with DMX (the status's "ports"; none: the own universe). */
+  _miniUniverse(master, mini) {
+    const parts = [];
+    for (const [name, st, base] of [["Art-Net", this._artnet[master.entry_id], "port_address"], ["sACN", this._sacn[master.entry_id], "universe"]]) {
+      if (!st || st.failed || !st.enabled || st[base] == null) continue;
+      const ports = st.ports || [];
+      const offset = ports.length ? ports.indexOf(mini.link_port || 0) : 0;
+      parts.push([name, offset < 0 ? null : st[base] + offset]);
+    }
+    if (!parts.length || parts.every(([, u]) => u === null)) return "";  // not controlled by DMX: no line
+    const value = parts.length === 2 && parts[0][1] === parts[1][1]
+      ? `${parts[0][1]}`
+      : parts.map(([name, u]) => `${name} ${u === null ? "none" : u}`).join(" · ");
+    return this._fact("Universe", esc(value));
+  }
+
   // --- the RS-485 channels of an XP-Master with several (the IPCBOX-CM5) ---------------------------
 
   /** The pairs as saved, with the choice not yet saved over them. */
@@ -2019,18 +2036,21 @@ class NetroniPanel extends HTMLElement {
     const chosen = this._rs485Pairs(entry);
     const changed = ["ch0_ch1", "ch2_ch3"].some((pair) => chosen[pair] !== (st[pair] || "data2"));
     const running = st.ports || [];
-    // each channel's segment, and the devices online on it now (a whole port's on its first channel)
-    const segmentOf = {}, onlineOn = {};
+    // the devices online on each channel now (a whole port's on its first channel)
+    const onlineOn = {};
     for (const port of running) {
-      segmentOf[port.channels[0]] = port.segment;
       for (const ch of port.channels) onlineOn[ch] = ch === port.channels[0] ? port.devices_online : 0;
     }
     const art = this._artnet[entry], sacn = this._sacn[entry];
-    const universes = (segment) => {
-      if (!segment) return "";
+    // The ports with DMX take the universe set and the next ones, in order, with no gaps (as the
+    // service does): here for the pairs as chosen, saved or not.
+    const dmxPairs = ["ch0_ch1", "ch2_ch3"].filter((pair) => chosen[pair] === "full" && (st.pairs || []).includes(pair));
+    const universes = (pair) => {
+      const offset = dmxPairs.indexOf(pair);
+      if (offset < 0) return "";
       const parts = [];
-      if (art && !art.failed) parts.push(`Art-Net universe ${art.port_address + segment - 1}`);
-      if (sacn && !sacn.failed) parts.push(`sACN universe ${sacn.universe + segment - 1}`);
+      if (art && !art.failed && art.enabled) parts.push(`Art-Net universe ${art.port_address + offset}`);
+      if (sacn && !sacn.failed && sacn.enabled) parts.push(`sACN universe ${sacn.universe + offset}`);
       return parts.join(", ");
     };
     const terminal = (ch, role) => `
@@ -2059,19 +2079,19 @@ class NetroniPanel extends HTMLElement {
       const seg = (use, label) =>
         `<button class="seg-btn ${chosen[pair] === use ? "active" : ""}" data-action="rs485-use" data-entry="${entry}" data-pair="${pair}" data-use="${use}" ${lock}>${label}</button>`;
       const ports = whole
-        ? `<div class="rs485-port whole">Port ${first}+${second}<div class="sub">Visio-Link data and DMX${universes(segmentOf[first]) ? ` · ${universes(segmentOf[first])}` : ""}${online(first)}</div></div>`
+        ? `<div class="rs485-port whole">Port ${first}+${second}<div class="sub">Visio-Link data and DMX${universes(pair) ? ` · ${universes(pair)}` : ""}${online(first)}</div></div>`
         : [first, second].map(alonePort).join("");
       const moving = whole && onlineOn[second] ? `<div class="sub warn-text">${onlineOn[second]} device${onlineOn[second] === 1 ? " is" : "s are"} on ${second} now. Once ${second} sends DMX, connect ${onlineOn[second] === 1 ? "it" : "them"} to the ${first}+${second} cable.</div>` : "";
       blocks.push(`<div class="rs485-pair">
         <div class="rs485-terms">${terminal(first, "data2")}${terminal(second, whole ? "dmx" : "data2")}</div>
         <div class="rs485-ports">${ports}</div>
         <div class="seg">${seg("data2", "Data2+Data2")}${seg("full", "Data2+DMX")}</div>
-        ${whole ? `<div class="sub">Wiring: the Visio-Link cable's data pair (RJ45 pins 3 and 6) to ${first}, its DMX pair (pins 1 and 2) to ${second}, pins 7 and 8 to the GND of both.</div>` : ""}
+        ${whole ? `<div class="sub">Wiring: Visio-Link cable's data pair (RJ45 pins 3, 6 and 8) to ${first}, DMX pair (pins 1, 2 and 7) to ${second}.</div>` : ""}
         ${moving}
       </div>`);
     }
     return `
-      <div class="sub pad">Each RS-485 channel of this XP-Master can be a Visio-Link port of its own, with Visio-Link data only: it controls the X-Packs, sensors and XP-Minis on it. Two channels together can also be one Visio-Link port with DMX: the first carries the Visio-Link data, the second sends DMX to the XP-Minis on it.</div>
+      <div class="sub pad">Each RS-485 channel works as its own Visio-Link port and controls the X-Packs, sensors and XP-Minis connected to it. Two channels can also be paired into one port with DMX: the first channel carries the Visio-Link data and the second sends DMX to the XP-Minis.</div>
       ${restarting ? this._banner("info", "mdi:restart", "The Netroni service is restarting to start the ports this way. It is back in a few seconds.") : ""}
       <div class="rs485-board">${blocks.join("")}</div>
       ${changed && this._admin ? `
@@ -2309,7 +2329,7 @@ class NetroniPanel extends HTMLElement {
     return [
       part("Art-Net", art, (st) => `on (universe ${esc(st.port_address)})`),
       part("sACN", sacn, (st) => `on (universe ${esc(st.universe)})`),
-      art && !art.failed && art.pro_mode ? "Pro Mode" : "",
+      art && !art.failed && art.pro_mode && (art.enabled || (sacn && !sacn.failed && sacn.enabled)) ? "Pro Mode" : "",
       part("MQTT", mqtt, (st) => (st.connected ? "connected" : "not connected")),
       part("Control systems", control, (st) => (!st.listening ? "not listening" : `on port ${st.port}${st.connections?.length ? ` (${st.connections.length} connected)` : ""}`)),
       part("KNX", knx, (st) => (st.connected ? "connected" : "not connected")),
@@ -2327,8 +2347,8 @@ class NetroniPanel extends HTMLElement {
       const lines = [];
       if (status.error) lines.push(`Not running: ${esc(status.error)}.`);
       else if (status.enabled && status.listening) {
-        lines.push(`Senders send to <b>${esc(status.address)}</b>.`);
-        lines.push(status.receiving ? `Receiving from <b>${esc(status.source)}</b>.` : "Nothing received for this universe.");
+        lines.push(`Art-Net consoles should send to <b>${esc(status.address)}</b>.`);
+        lines.push(status.receiving ? `Receiving from <b>${esc(status.source)}</b>.` : `No data is arriving on universe ${esc(status.port_address)} yet.`);
         if (status.second_source) lines.push(`${esc(status.second_source)} also sends to this universe and is ignored.`);
         if (status.held_by) lines.push(heldBy(status.held_by, "Art-Net"));
         const other = status.other_universe;
@@ -2364,11 +2384,11 @@ class NetroniPanel extends HTMLElement {
       if (status.error) lines.push(`Not running: ${esc(status.error)}.`);
       else if (status.enabled && status.listening) {
         lines.push(status.multicast
-          ? `Consoles send by multicast (${esc(status.multicast)}) or to <b>${esc(status.address)}</b>.`
-          : `Consoles send to <b>${esc(status.address)}</b> (multicast could not be joined).`);
+          ? `sACN consoles should send by multicast (${esc(status.multicast)}) or to <b>${esc(status.address)}</b>.`
+          : `sACN consoles should send to <b>${esc(status.address)}</b> (multicast could not be joined).`);
         lines.push(status.receiving
           ? `Receiving from <b>${esc(status.source)}</b>${status.source_name ? ` (${esc(status.source_name)})` : ""}, priority ${esc(status.priority)}.`
-          : "Nothing received for this universe.");
+          : `No data is arriving on universe ${esc(status.universe)} yet.`);
         if (status.second_source) lines.push(`${esc(status.second_source)} also sends to this universe and is ignored: its priority is not higher.`);
         if (status.held_by) lines.push(heldBy(status.held_by, "sACN"));
         const other = status.other_universe;
@@ -2570,11 +2590,13 @@ class NetroniPanel extends HTMLElement {
     const entry = master.entry_id;
     const status = this._artnet[entry];
     if (!status || status.failed) return "";
-    const lock = this._admin ? "" : "disabled";
+    const sacn = this._sacn[entry];
+    const inUse = status.enabled || (sacn && !sacn.failed && sacn.enabled);  // nothing to act on while both are off
+    const lock = this._admin && inUse ? "" : "disabled";
     return `
       <h4>Pro Mode</h4>
-      <div class="set-row">
-        <div class="grow"><div>Pro Mode</div><div class="sub">For Art-Net and sACN, in light installations with frequent changes: the XP-Minis save the values at most every 5 minutes, which spares their memory. Off: values are saved right away, as from the app.</div></div>
+      <div class="set-row ${inUse ? "" : "muted"}">
+        <div class="grow"><div>Pro Mode</div><div class="sub">For installations where Art-Net or sACN changes the light levels often. The XP-Minis then save their levels at most every 5 minutes, which spares their memory. When off, every change is saved right away, as with the app.${inUse ? "" : " Takes effect once Art-Net or sACN is on."}</div></div>
         <label class="tw"><input type="checkbox" data-action="artnet-pro" data-entry="${entry}" ${status.pro_mode ? "checked" : ""} ${lock}><span class="switch"></span></label>
       </div>`;
   }
@@ -3124,6 +3146,7 @@ class NetroniPanel extends HTMLElement {
         </div>
         <div class="facts">
           ${this._fact("DMX", `${dmxRange(mini.dmx_start, mini.dmx_resolution || 8)} · ${mini.dmx_resolution || 8}-bit`)}
+          ${this._miniUniverse(master, mini)}
           ${this._fact("Firmware", this._miniFirmware(mini))}
           ${this._fact("Tunable-white ports", mini.pairs.length ? mini.pairs.map((p) => `${p}T`).join(", ") : "none")}
         </div>
@@ -4412,20 +4435,22 @@ const STYLE = `
   .fold-icon { --mdc-icon-size: 22px; color: var(--secondary-text-color); }
   .fold-title { font-size: 16px; font-weight: 500; }
   .fold-body { padding: 0 0 8px 32px; }
-  .rs485-board { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0 12px; }
-  .rs485-pair { flex: 1 1 260px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
-    background: rgba(127, 127, 127, .05); display: flex; flex-direction: column; gap: 10px; }
+  .rs485-board { display: flex; flex-wrap: wrap; gap: 16px; margin: 12px 0 16px; }
+  .rs485-pair { flex: 1 1 260px; border: 1px solid var(--line); border-radius: 12px; padding: 16px 16px 18px;
+    background: rgba(127, 127, 127, .05); display: flex; flex-direction: column; gap: 16px; }
   .rs485-terms { display: flex; gap: 8px; }
-  .rs485-term { flex: 1; border-radius: 8px; padding: 8px 10px; border: 2px solid var(--line); text-align: center; }
+  .rs485-term { flex: 1; border-radius: 8px; padding: 12px 10px; border: 2px solid var(--line); text-align: center; }
   .rs485-term.rs485-data2 { border-color: var(--primary-color); }
   .rs485-term.rs485-dmx { border-color: var(--warn); }
   .rs485-ch { font-size: 15px; font-weight: 600; font-family: monospace; }
-  .rs485-role { font-size: 12px; color: var(--secondary-text-color); }
+  .rs485-role { font-size: 12px; color: var(--secondary-text-color); margin-top: 3px; }
   .rs485-term.rs485-dmx .rs485-role { color: var(--warn); }
   .rs485-ports { display: flex; gap: 8px; }
-  .rs485-port { flex: 1; font-size: 14px; font-weight: 500; }
-  .rs485-port.whole { text-align: center; padding-top: 2px; border-top: 2px solid var(--line); }
+  .rs485-port { flex: 1; font-size: 14px; font-weight: 500; line-height: 1.5; }
+  .rs485-port .sub { margin-top: 2px; }
+  .rs485-port.whole { text-align: center; padding-top: 10px; border-top: 2px solid var(--line); }
   .rs485-pair .seg { align-self: flex-start; }
+  .set-row.muted { opacity: .5; }
   .rs485-save { border-top: 1px solid var(--line); padding-top: 10px; }
   .sub-card { border: 1px solid var(--line); border-radius: 12px; padding: 2px 16px 6px; margin: 0 0 12px;
     background: rgba(127, 127, 127, .05); }

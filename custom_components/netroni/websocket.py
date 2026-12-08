@@ -320,6 +320,7 @@ def _overview(hass: HomeAssistant) -> dict:
                     "online": mini.get("online", True),
                     "dmx_start": mini["dmx_start"],
                     "dmx_resolution": mini.get("dmx_resolution", 8),
+                    "link_port": mini.get("link_port", 0),  # its XP-Link port or IPCBOX segment; 0: the own one
                     "dimming_curve": mini.get("dimming_curve"),
                     # what its description says it takes; empty: not known (an older XP-Master)
                     "settings_offered": mini.get("settings_offered") or {},
