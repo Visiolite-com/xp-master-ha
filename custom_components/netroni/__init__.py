@@ -117,6 +117,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetroniConfigEntry) -> b
     # Entities and devices that no longer match the configuration (lights of a port that was
     # paired or unpaired, removed XP-Minis, older integration versions) are removed.
     hub.restore_offered = restore_offered  # until it is done, the backed-up settings' entities stay
+    hub.async_restore_link_uid()  # an XP-Link known before keeps its device while it is away
     hub.async_remove_stale()
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

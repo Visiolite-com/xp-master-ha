@@ -7,7 +7,8 @@ and restarts the containers, Home Assistant included. Progress comes as update_s
 The XP-Mini firmware is a product of its own: the service fetches its release too (update_status,
 xp_mini) and sends it to an XP-Mini over Data 2 (mini/update_firmware), which restarts into it;
 progress comes as mini_update_status events (xp-mini docs/updates.md). The X-Pack's firmware the same
-way (x_pack, pack/update_firmware, pack_update_status), on each X-Pack device.
+way (x_pack, pack/update_firmware, pack_update_status), on each X-Pack device. And the XP-Link's
+(xp_link, link/update_firmware through the trunk, link_update_status), on the XP-Link device.
 """
 from __future__ import annotations
 
@@ -24,7 +25,20 @@ from . import NetroniConfigEntry
 from .client import CommandError, NetroniError, user_message
 from .const import DOMAIN
 from .entity import NetroniEntity, async_track
-from .firmware import MINI_NOTE, MINI_OVER_DATA2, PACK_NOTE, PACK_OVER_DATA2, _version, for_board, mini_release, pack_release
+from .entity import NetroniLinkEntity
+from .firmware import (
+    LINK_NOTE,
+    MINI_NOTE,
+    MINI_OVER_DATA2,
+    PACK_NOTE,
+    PACK_OVER_DATA2,
+    _version,
+    for_board,
+    link_release,
+    link_update_available,
+    mini_release,
+    pack_release,
+)
 from .hub import NetroniHub, pack_name
 
 BRIDGE_NOTE = "This update includes the bridge firmware: the lights don't respond for a few seconds while it is installed."
@@ -52,6 +66,13 @@ async def async_setup_entry(
         lambda config: {
             f"{p['uid']}/firmware": (lambda uid=p["uid"]: XPackUpdate(hub, uid)) for p in config.get("packs", [])
         },
+    )
+    async_track(
+        entry,
+        hub,
+        async_add_entities,
+        lambda config: {f"{hub.link_uid}/firmware": (lambda uid=hub.link_uid: XpLinkUpdate(hub, uid))}
+        if hub.link_uid else {},
     )
 
 
@@ -313,5 +334,69 @@ class XPackUpdate(UpdateEntity):
             await self.hub.client.call("pack/update_firmware", uid=self.pack_uid)
         except CommandError as err:
             raise HomeAssistantError(f"Cannot update this X-Pack: {user_message(err)}") from err
+        except NetroniError as err:
+            raise HomeAssistantError(f"Cannot reach the {self.hub.product}: {err}") from err
+
+
+class XpLinkUpdate(NetroniLinkEntity, UpdateEntity):
+    """The XP-Link's firmware: the release the service fetched, sent through the trunk."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_translation_key = "firmware"
+    _attr_supported_features = UpdateEntityFeature.INSTALL | UpdateEntityFeature.PROGRESS
+
+    def __init__(self, hub: NetroniHub, link_uid: str) -> None:
+        super().__init__(hub, link_uid, "firmware")
+
+    @property
+    def _update(self) -> dict:
+        update = self.hub.link_update
+        return update if update.get("chip_id") in (None, self.link_uid) else {}
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.hub.link_connected
+
+    @property
+    def installed_version(self) -> str | None:
+        return self.hub.link.get("firmware") if self.hub.link_connected else None
+
+    @property
+    def latest_version(self) -> str | None:
+        return link_update_available(self.hub) or self.installed_version
+
+    @property
+    def release_url(self) -> str | None:
+        return link_release(self.hub).get("notes_url")
+
+    @property
+    def release_summary(self) -> str | None:
+        parts = []
+        if link_release(self.hub).get("summary"):
+            parts.append(link_release(self.hub)["summary"])
+        if link_update_available(self.hub):
+            parts.append(LINK_NOTE)
+        if self._update.get("state") == "failed" and self._update.get("version") == link_release(self.hub).get("release"):
+            parts.append(f"The last attempt failed: {self._update.get('error')}.")
+        return " ".join(parts)[:255] or None
+
+    @property
+    def in_progress(self) -> bool:
+        return self._update.get("state") in ("receiving", "restarting")
+
+    @property
+    def update_percentage(self) -> int | None:
+        if self._update.get("state") == "receiving":
+            return int((self._update.get("progress") or 0) * 0.9)  # sending is 90 %; then the restart
+        if self._update.get("state") == "restarting":
+            return 95
+        return None
+
+    async def async_install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
+        """Sent in the background; this returns once it started (progress: link_update_status)."""
+        try:
+            await self.hub.client.call("link/update_firmware")
+        except CommandError as err:
+            raise HomeAssistantError(f"Cannot update the XP-Link: {user_message(err)}") from err
         except NetroniError as err:
             raise HomeAssistantError(f"Cannot reach the {self.hub.product}: {err}") from err

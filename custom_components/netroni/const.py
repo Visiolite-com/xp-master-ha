@@ -17,6 +17,8 @@ API_VERSION = 3  # Netroni service API this integration speaks
 TOKEN_FILE = "/run/netroni/api-token"
 
 PORTS_PER_MINI = 8  # Port 1..8, each with an A and a B output
+LINK_MODEL = "XP-Link"  # the XP-Link behind an XP-Master (its trunk): a device of its own
+LINK_POLL_SECONDS = 15  # link/get: the service sends no event when the XP-Link or its trunk changes
 
 KELVIN_WARM = 2200
 KELVIN_COOL = 5000

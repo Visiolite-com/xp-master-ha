@@ -22,10 +22,10 @@ from homeassistant.helpers.event import async_call_later
 
 from .client import CommandError, NetroniError, user_message
 from .const import CONF_TOKEN, DOMAIN, PORTS_PER_MINI, SIGNAL_HUBS_CHANGED
-from .hub import ALL_MINIS, NetroniHub
+from .hub import ALL_MINIS, NetroniHub, uid_text
 from .sync import async_apply_group_area
 from .matter import async_open_window, format_manual_code, qr_placeholders
-from .firmware import mini_update_available
+from .firmware import link_update_available, mini_update_available
 
 UPDATE_DELAY = 0.3  # s: coalesce bursts (a pairing change touches many entities) into one update
 
@@ -433,6 +433,7 @@ def _overview(hass: HomeAssistant) -> dict:
                 "packs": [
                     {
                         **pack,
+                        "device_id": devices[pack["uid"]].id if pack["uid"] in devices else None,
                         "firmware_entity": ent_reg.async_get_entity_id(
                             "update", DOMAIN, f"{hub.entity_prefix}_{pack['uid']}/firmware"),
                         "inputs": [
@@ -443,9 +444,37 @@ def _overview(hass: HomeAssistant) -> dict:
                     }
                     for pack in hub.config.get("packs", [])
                 ],
+                "link": _link_overview(hub, devices),
             }
         )
     return {"masters": masters}
+
+
+def _link_overview(hub: NetroniHub, devices: dict) -> dict | None:
+    """The XP-Link behind the XP-Master, for the panel's Settings: None while there has never been one.
+    trunk_state: "up", "changing" or "normal" (not running); trunk_speed in bit/s while it is up."""
+    if not hub.link_uid:
+        return None
+    connected = hub.link_connected
+    link = hub.link if connected else {}
+    trunk = hub.link.get("trunk") or {}
+    device = devices.get(hub.link_uid)
+    return {
+        "uid": uid_text(hub.link_uid),  # "A171:EFC2D946B732", as the other devices' ids
+        "name": (device.name_by_user or device.name) if device else "XP-Link",
+        "device_id": device.id if device else None,
+        "connected": connected,
+        "firmware": link.get("firmware"),  # while connected only, as the XP-Minis and X-Packs
+        # the devices online on each of its ports that has any: [{"port": 1, "online": 3}]
+        "online": [{"port": p["port"], "online": p.get("devices_online", 0)}
+                   for p in link.get("ports") or [] if p.get("devices_online")],
+        # a newer firmware for it, and its update entity ("install it", as for the X-Packs)
+        "update_available": link_update_available(hub),
+        "firmware_entity": er.async_get(hub.hass).async_get_entity_id(
+            "update", DOMAIN, f"{hub.entity_prefix}_{hub.link_uid}/firmware"),
+        "trunk_state": trunk.get("state"),
+        "trunk_speed": trunk.get("speed") if trunk.get("state") == "up" else None,
+    }
 
 
 @websocket_api.websocket_command({vol.Required("type"): "netroni/subscribe"})
@@ -1187,12 +1216,14 @@ async def ws_knx_status(hass: HomeAssistant, connection: websocket_api.ActiveCon
         vol.Optional("individual_address"): vol.All(str, vol.Length(max=20)),
         vol.Optional("rate_limit"): vol.All(int, vol.Range(min=1, max=50)),
         vol.Optional("scene_address"): vol.All(str, vol.Length(max=20)),
+        # per kind, the things off KNX (their addresses kept): "All on" / "All off" of a section
+        vol.Optional("off"): {vol.In(["lights", "groups", "scenes"]): [vol.All(str, vol.Length(max=100))]},
     }
 )
 @websocket_api.async_response
 async def ws_knx_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
-    """KNX on or off, its connection and the scene address: in use at once; the new status."""
-    fields = {k: msg[k] for k in ("enabled", "connection", "gateway", "individual_address", "rate_limit", "scene_address") if k in msg}
+    """KNX on or off, its connection, the scene address and what is off KNX: in use at once; the new status."""
+    fields = {k: msg[k] for k in ("enabled", "connection", "gateway", "individual_address", "rate_limit", "scene_address", "off") if k in msg}
     try:
         status = await _hub(hass, msg["entry_id"]).client.call("knx/set", **fields)
     except NetroniError as err:

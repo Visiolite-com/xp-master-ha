@@ -6,11 +6,13 @@ import logging
 import random
 import time
 from collections.abc import Callable
+from datetime import timedelta
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
+from homeassistant.helpers.event import async_track_time_interval
 
 from .client import AuthFailed, CannotConnect, CommandError, _hex, async_entry_token, client_for_entry
 from .const import (
@@ -19,6 +21,8 @@ from .const import (
     CONF_NEXT_FINGERPRINT,
     DOMAIN,
     FEATURE_XPOE,
+    LINK_MODEL,
+    LINK_POLL_SECONDS,
     PORTS_PER_MINI,
     PRODUCT_X_POE,
 )
@@ -31,10 +35,17 @@ OFFLINE_ISSUE = "mini_offline_"
 REPLACE_ISSUE = "mini_new_"  # Repairs issue: is this new XP-Mini replacing one that is offline?
 PACK_OFFLINE_ISSUE = "pack_offline_"
 PACK_REPLACE_ISSUE = "pack_new_"  # the same for X-Packs
+LINK_OFFLINE_ISSUE = "link_offline_"  # the XP-Link behind the XP-Master no longer answers (followed by its chip id)
+LINK_OFFLINE_POLLS = 2  # link/get answers without it in a row before that is said (about 30 s)
 PACK_CLEARED_ISSUE = "pack_cleared_"  # an X-Pack from another installation: its buttons were cleared
 # X-PoE switches: one Repairs issue per switch at most, named by what is the matter with it.
 XPOE_ISSUE = "xpoe_"  # followed by the kind and the switch's uid ("xpoe_login_0000:F8DC7A32573F")
 XPOE_ISSUE_KINDS = ("offline", "certificate", "login", "address")
+
+
+def uid_text(uid: str) -> str:
+    """A 64-bit id as the other devices show theirs: "A171EFC2D946B732" -> "A171:EFC2D946B732"."""
+    return f"{uid[:4]}:{uid[4:]}" if len(uid) == 16 and ":" not in uid else uid
 
 
 def pack_name(pack: dict) -> str:
@@ -74,6 +85,16 @@ class NetroniHub:
         self.mini_updates: dict[str, dict] = {}  # uid -> its last mini_update_status (firmware updates)
         self.pack_updates: dict[str, dict] = {}  # uid -> its last pack_update_status (X-Pack firmware)
         self.restore_offered = False  # a backup restore is offered: keep entities the settings lack
+        # The XP-Link behind the XP-Master (link/get): {} when the service has none to report or is too old.
+        # link_uid: the chip id of the XP-Link that has a device here; it stays while the XP-Link is away,
+        # and changes only when another one connects.
+        self.link: dict = {}
+        self.link_uid: str | None = None
+        self.link_update: dict = {}  # its last link_update_status (firmware update), {} for none
+        self._link_missed = 0  # link/get answers in a row without the XP-Link (LINK_OFFLINE_POLLS)
+        self._link_service_knew = False  # the service remembered the XP-Link known here (link/forget)
+        self._link_supported = True  # False: the service does not know link/get
+        self._link_poll: Callable[[], None] | None = None
         self.available = False
         self.master_device_id: str | None = None  # device registry id, set during setup
         self._listeners: set[Callable[[], None]] = set()
@@ -111,9 +132,15 @@ class NetroniHub:
 
     async def async_start(self) -> None:
         await self._connect_and_sync()
+        self._link_poll = async_track_time_interval(
+            self.hass, self._poll_link, timedelta(seconds=LINK_POLL_SECONDS), name="netroni xp-link"
+        )
 
     async def async_stop(self) -> None:
         self._stopping = True
+        if self._link_poll is not None:
+            self._link_poll()
+            self._link_poll = None
         await self.client.close()
 
     async def _connect_and_sync(self) -> None:
@@ -132,6 +159,8 @@ class NetroniHub:
             update_status = await self._update_status()
             features = frozenset(hello.get("features") or ())
             xpoe_found = await self._xpoe_found() if FEATURE_XPOE in features else []
+            self._link_supported = True  # the service may have been updated meanwhile
+            link = await self._link_get()
             await self.client.call("subscribe")
             await self._take_keys(hello.get("key_rotation"))
         except (CannotConnect, CommandError):
@@ -154,6 +183,7 @@ class NetroniHub:
         if changed:  # e.g. an XP-Mini added while we were disconnected
             self._apply_structure()
         self.async_update_offline_issues()
+        self._set_link(link)
         self._update_devices()  # a name, serial or firmware changed while disconnected (not only at the next event)
         self._update_hidden()
         self._notify()
@@ -184,6 +214,126 @@ class NetroniHub:
             return list((await self.client.call("xpoe/found")).get("found") or [])
         except CommandError:
             return []
+
+    # --- the XP-Link ------------------------------------------------------------
+
+    async def _link_get(self) -> dict:
+        """The XP-Link and its trunk (link/get); {} from a service without it, which is not asked again."""
+        if not self._link_supported:
+            return {}
+        try:
+            return await self.client.call("link/get")
+        except CommandError as err:
+            if err.code != "unknown_command":
+                raise
+            self._link_supported = False
+            return {}
+
+    async def _poll_link(self, _now=None) -> None:
+        if not self.available or not self._link_supported:
+            return
+        try:
+            link = await self._link_get()
+        except (CannotConnect, CommandError) as err:
+            _LOGGER.debug("link/get failed: %s", err)
+            return
+        self._set_link(link)
+        self._notify()
+
+    @callback
+    def _set_link(self, link: dict) -> None:
+        """Take a link/get answer: a new XP-Link gets its device and entities (the one before is
+        removed), and the device's firmware follows the XP-Link's."""
+        self.link = link or {}
+        if self.link.get("firmware_update"):  # an update going on, or the last one (after a reconnect)
+            self.link_update = self.link["firmware_update"]
+        uid = self.link.get("chip_id") if self.link.get("connected") else None
+        if "known" in self.link:
+            # A service that remembers the XP-Link (link/forget): its memory decides. The one it remembers
+            # keeps its device while away, also after a restart of HA; one forgotten there (in the app)
+            # goes here too.
+            remembered = self.link.get("chip_id") if self.link.get("known") else None
+            if remembered is None and self.link_uid and not uid and self._link_service_knew:
+                self.async_forget_link()
+                return
+            # forgotten there only once it was remembered there: one known here before the service
+            # remembered XP-Links (unplugged while it was updated) is not dropped
+            self._link_service_knew = bool(remembered)
+            uid = uid or remembered
+        if uid and uid != self.link_uid:
+            self.link_uid = uid
+            if self.master_device_id:  # set up already: add its entities now (at setup the platforms do)
+                self._apply_structure()
+        uid = self.link_uid if self.link.get("connected") else None
+        self._update_link_issue()
+        firmware = self.link.get("firmware") if uid else None
+        if firmware:
+            device = self.device(uid)
+            if device is not None and (device.sw_version != firmware or device.serial_number != uid_text(uid)):
+                dr.async_get(self.hass).async_update_device(device.id, sw_version=firmware, serial_number=uid_text(uid))
+
+    @callback
+    def _update_link_issue(self) -> None:
+        """A Repairs issue while the XP-Link known here no longer answers, for two looks in a row and not
+        because it restarts into a new firmware. It goes when it is back, or is forgotten (the fix)."""
+        if not self.link_uid or self.link_connected:
+            self._link_missed = 0
+        elif self.link_update.get("state") not in ("receiving", "restarting") and self._link_supported:
+            self._link_missed += 1
+        offline = bool(self.link_uid) and self._link_missed >= LINK_OFFLINE_POLLS
+        issue_reg = ir.async_get(self.hass)
+        for domain, issue_id in list(issue_reg.issues):
+            if domain == DOMAIN and issue_id.startswith(LINK_OFFLINE_ISSUE) and (
+                not offline or issue_id != LINK_OFFLINE_ISSUE + self.link_uid
+            ):
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        if offline:
+            ir.async_create_issue(
+                self.hass, DOMAIN, LINK_OFFLINE_ISSUE + self.link_uid, is_fixable=True, is_persistent=False,
+                severity=ir.IssueSeverity.WARNING, translation_key="link_offline",
+                translation_placeholders={"uid": uid_text(self.link_uid)},
+                data={"entry_id": self.entry.entry_id, "uid": self.link_uid, "kind": "link_forget"},
+            )
+
+    async def async_forget_link_everywhere(self) -> None:
+        """Forget the XP-Link on the XP-Master as well (link/forget), so the apps let go of it too; a service
+        from before that command remembers nothing, then only here."""
+        try:
+            await self.client.call("link/forget")
+        except CommandError as err:
+            if err.code != "unknown_command":
+                raise
+        self.async_forget_link()
+
+    @callback
+    def async_forget_link(self) -> None:
+        """The XP-Link was taken away on purpose: its device, entities and Repairs issue go. One that
+        connects later gets a new device."""
+        uid, self.link_uid, self._link_missed, self._link_service_knew = self.link_uid, None, 0, False
+        if uid:
+            device = self.device(uid)
+            if device is not None:
+                dr.async_get(self.hass).async_remove_device(device.id)
+        self._update_link_issue()
+        self._apply_structure()
+        self._notify()
+
+    @callback
+    def async_restore_link_uid(self) -> None:
+        """At setup with no XP-Link connected: keep the device of the one known before, so its
+        entities stay (unavailable) instead of being removed."""
+        if self.link_uid:
+            return
+        dev_reg = dr.async_get(self.hass)
+        for device in dr.async_entries_for_config_entry(dev_reg, self.entry.entry_id):
+            if device.model == LINK_MODEL:
+                self.link_uid = next((i[1] for i in device.identifiers if i[0] == DOMAIN), None)
+                return
+
+    @property
+    def link_connected(self) -> bool:
+        """The XP-Link that has the device here is the one connected now."""
+        return bool(self.link.get("connected")) and self.link.get("chip_id") == self.link_uid
 
     @callback
     def _xpoe_ask_web_urls(self, again: bool = False) -> None:
@@ -302,6 +452,8 @@ class NetroniHub:
         for pack in self.config.get("packs", []):
             ids.update(f"{prefix}{pack['uid']}/input{i['input']}" for i in pack.get("inputs", []))
             ids.add(f"{prefix}{pack['uid']}/firmware")
+        if self.link_uid:
+            ids.update(f"{prefix}{self.link_uid}/{key}" for key in ("trunk", "trunk_speed", "firmware"))
         return ids
 
     # --- listeners ---------------------------------------------------------
@@ -409,6 +561,11 @@ class NetroniHub:
             if data.get("installed") != release and self.master_device_id:
                 dr.async_get(self.hass).async_update_device(self.master_device_id, sw_version=data.get("installed"))
             self._notify()
+        elif event == "link_update_status":  # its firmware update; read the version it runs again
+            self.link_update = data
+            self._notify()
+            if data.get("state") in ("done", "failed"):
+                self.entry.async_create_background_task(self.hass, self._poll_link(), "netroni xp-link")
         elif event == "pack_update_status":
             self.pack_updates[data.get("uid", "")] = data
             self._notify()
@@ -724,7 +881,8 @@ class NetroniHub:
                 ent_reg.async_remove(reg_entry.entity_id)
         dev_reg = dr.async_get(self.hass)
         known = ({self.master_id} | {mini["uid"] for mini in self.config.get("minis", [])}
-                 | {pack["uid"] for pack in self.config.get("packs", [])})
+                 | {pack["uid"] for pack in self.config.get("packs", [])}
+                 | ({self.link_uid} if self.link_uid else set()))
         for device in dr.async_entries_for_config_entry(dev_reg, self.entry.entry_id):
             uids = {ident[1] for ident in device.identifiers if ident[0] == DOMAIN}
             if uids and not uids & known:

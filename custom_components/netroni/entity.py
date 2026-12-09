@@ -10,8 +10,8 @@ from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, Device
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN, MANUFACTURER, XPOE_MANUFACTURER, XPOE_MODEL
-from .hub import NetroniHub
+from .const import DOMAIN, LINK_MODEL, MANUFACTURER, XPOE_MANUFACTURER, XPOE_MODEL
+from .hub import NetroniHub, uid_text
 from .panel import PANEL_URL_PATH
 
 
@@ -43,6 +43,36 @@ class NetroniEntity(Entity):
     def available(self) -> bool:
         """Unavailable while the Master is unreachable or this XP-Mini is offline."""
         return self.hub.available and self.hub.mini_online(self.mini_uid)
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self.hub.async_add_listener(self.async_write_ha_state))
+
+
+class NetroniLinkEntity(Entity):
+    """An entity of the XP-Link behind the XP-Master: its device is the XP-Link (by its chip id), under
+    the XP-Master. The firmware it runs is the device's version (hub._set_link keeps it current)."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+
+    def __init__(self, hub: NetroniHub, link_uid: str, key: str) -> None:
+        self.hub = hub
+        self.link_uid = link_uid
+        self._attr_unique_id = f"{hub.entity_prefix}_{link_uid}/{key}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, link_uid)},
+            manufacturer=MANUFACTURER,
+            model=LINK_MODEL,
+            name=LINK_MODEL,
+            serial_number=uid_text(link_uid),  # written as the other devices' ids
+            sw_version=hub.link.get("firmware") if hub.link.get("chip_id") == link_uid else None,
+            configuration_url=f"homeassistant://{PANEL_URL_PATH}",
+            via_device_id=hub.master_device_id,
+        )
+
+    @property
+    def available(self) -> bool:
+        return self.hub.available and self.hub.link_uid == self.link_uid
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self.hub.async_add_listener(self.async_write_ha_state))

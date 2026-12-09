@@ -41,6 +41,8 @@ async def async_create_fix_flow(hass: HomeAssistant, issue_id: str, data: dict[s
         return PackReplacementFlow(data or {})
     if (data or {}).get("kind") == "pack_remove":
         return RemoveOfflinePackFlow(data or {})
+    if (data or {}).get("kind") == "link_forget":
+        return ForgetLinkFlow(data or {})
     if (data or {}).get("kind") == "pack_cleared":
         return PackClearedFlow(data or {})
     if (data or {}).get("kind") == "xpoe_certificate":
@@ -372,3 +374,30 @@ class PackClearedFlow(_PackFlow):
             return self.async_create_entry(data={})
         return self.async_show_form(step_id="confirm", data_schema=vol.Schema({}),
                                     description_placeholders={"name": pack_name(pack)})
+
+
+class ForgetLinkFlow(RepairsFlow):
+    """The XP-Link no longer answers: if it was taken away on purpose, forget it here (its device and
+    entities), and on the XP-Master, so the apps no longer show it either."""
+
+    def __init__(self, data: dict[str, Any]) -> None:
+        self._entry_id = data.get("entry_id", "")
+        self._uid = data.get("uid", "")
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        return await self.async_step_confirm()
+
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        entry = self.hass.config_entries.async_get_entry(self._entry_id)
+        if entry is None or entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="not_loaded")
+        hub = entry.runtime_data
+        if hub.link_uid != self._uid or hub.link_connected:
+            return self.async_abort(reason="resolved")
+        if user_input is None:
+            return self.async_show_form(step_id="confirm", data_schema=vol.Schema({}))
+        try:
+            await hub.async_forget_link_everywhere()
+        except NetroniError as err:
+            return self.async_abort(reason="forget_failed", description_placeholders={"error": user_message(err)})
+        return self.async_create_entry(data={})

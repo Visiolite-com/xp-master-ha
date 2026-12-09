@@ -42,6 +42,24 @@ def pack_release(hub: NetroniHub) -> dict:
     return ((hub.update_status.get("x_pack") or {}).get("latest")) or {}
 
 
+LINK_NOTE = "The XP-Link will restart at the end: the devices on its ports won't respond for a few seconds."
+
+
+def link_release(hub: NetroniHub) -> dict:
+    """The XP-Link firmware release the XP-Master fetched (update/status, xp_link), or {}."""
+    return ((hub.update_status.get("xp_link") or {}).get("latest")) or {}
+
+
+def link_update_available(hub: NetroniHub) -> str | None:
+    """The newer XP-Link firmware for the XP-Link connected now, or None (the entity and the panel)."""
+    if not hub.link_connected:
+        return None
+    release = link_release(hub).get("release")
+    if release and _version(release) > _version(hub.link.get("firmware")):
+        return release
+    return None
+
+
 def mini_update_available(hub: NetroniHub, mini: dict) -> str | None:
     """The newer XP-Mini firmware this XP-Mini can take over Data 2, or None (the entity and the panel)."""
     if not hub.mini_can(mini, "firmware_update"):  # an X-PoE switch: its firmware is not ours

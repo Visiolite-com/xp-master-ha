@@ -19,8 +19,11 @@ Everything works on your own network, without a cloud service.
   - let a Home Assistant elsewhere on your network control this XP-Master.
 - **Replacing an XP-Mini.** A new XP-Mini can take over everything from the one it replaces:
   lights, names, rooms and groups. Your automations keep working.
-- **Updates and backups.** New software for the XP-Master and the XP-Minis appears under
-  Settings → Updates. The XP-Master's settings are included in your Home Assistant backups.
+- **The XP-Link.** An XP-Link behind your XP-Master gets its own device: you'll see its firmware,
+  whether the trunk to it is up and at what speed, and how many devices are online on its ports.
+  If it stops answering, Home Assistant will tell you under Settings → Repairs.
+- **Updates and backups.** New software for the XP-Master, the XP-Minis, the X-Packs and the XP-Link
+  appears under Settings → Updates. The XP-Master's settings are included in your Home Assistant backups.
 
 ## Install
 

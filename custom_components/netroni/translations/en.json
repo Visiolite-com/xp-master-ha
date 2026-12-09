@@ -95,6 +95,17 @@
           "ok": "OK",
           "too_high": "Too high"
         }
+      },
+      "trunk": {
+        "name": "Trunk",
+        "state": {
+          "normal": "Not running",
+          "changing": "Choosing a speed",
+          "up": "Up"
+        }
+      },
+      "trunk_speed": {
+        "name": "Trunk speed"
       }
     },
     "update": {
@@ -312,6 +323,23 @@
     "other_master": {
       "title": "{name} is another XP-Master now",
       "description": "This XP-Master's Netroni service now has id {new}, but its devices in Home Assistant belong to {old}, and Home Assistant's backup has no settings of {old} to restore. The XP-Master is not set up, so its devices and entities are kept.\n\nRestore a Home Assistant backup that was made on {old}, or delete this XP-Master under Settings → Devices & services and add it again."
+    },
+    "link_offline": {
+      "title": "The XP-Link is offline",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "The XP-Link is offline",
+            "description": "The XP-Link ({uid}) no longer answers. The devices on its ports can't be reached until it is back.\n\nCheck its power and the cable from the XP-Master to its uplink jack; this message disappears as soon as it is back.\n\nIf the XP-Link was taken away on purpose, forget it here: its device and entities are removed from Home Assistant, and the Netroni apps no longer show it either. If it is connected again later, it will be added again.",
+            "submit": "Forget XP-Link"
+          }
+        },
+        "abort": {
+          "not_loaded": "The XP-Master is not connected. Try again when it is online.",
+          "resolved": "The XP-Link is back online or already forgotten.",
+          "forget_failed": "Couldn't forget the XP-Link: {error}"
+        }
+      }
     }
   }
 }

@@ -726,6 +726,9 @@ class NetroniPanel extends HTMLElement {
       case "knx-scene-address":
         this._saveKnxSceneAddress(d.entry);
         break;
+      case "knx-all":
+        this._setKnxAllOn(d.entry, d.kind, !!d.on);
+        break;
       case "knx-populate":
         this._populateKnx(d.entry, d.kind, d.id);
         break;
@@ -1715,6 +1718,21 @@ class NetroniPanel extends HTMLElement {
     this._renderMain();
   }
 
+  /** A section's "All on" / "All off": every light, group or scene of it on KNX, or off (addresses kept),
+   * in one knx/set. Things without addresses stay without: Fill in gives them some. */
+  async _setKnxAllOn(entry, kind, on) {
+    const master = this._master(entry);
+    const status = this._knx[entry];
+    if (!master || !status) return;
+    const ids = (master[kind] || []).map((t) => t.id);
+    const off = new Set(status.off?.[kind] || []);
+    ids.forEach((id) => (on ? off.delete(id) : off.add(id)));
+    const offAll = { ...(status.off || {}), [kind]: [...off].sort() };
+    if (await this._setKnx(entry, { off: offAll })) {
+      this._toast(on ? `All ${kind} are on KNX` : `All ${kind} are off KNX; their addresses are kept`);
+    }
+  }
+
   /** One thing's addresses saved as typed, or (clear) all of them removed: it is then off KNX. */
   async _saveKnxAddresses(entry, kind, id, clear = false) {
     const form = this.shadowRoot.querySelector(`.knx-edit[data-key="${CSS.escape(`${kind}|${id}`)}"]`);
@@ -1800,8 +1818,18 @@ class NetroniPanel extends HTMLElement {
         <div class="knx-meter" aria-hidden="true"><span style="width:${total ? Math.round((done / total) * 100) : 0}%"></span></div>
       </div>`;
     if (!open) return `<div class="knx-table">${head}</div>`;
-    const section = (title, icon, rows) => (rows.length ? `
-      <div class="knx-group-title">${icon === "sun" ? sunSvg("") : `<ha-icon icon="${icon}"></ha-icon>`}${title}<span>${rows.length}</span></div>
+    // "All on" / "All off" of a section: every light, group or scene of it on KNX or off (addresses kept)
+    const allButtons = (kind, ids) => {
+      if (!this._admin || ids.length < 2) return "";
+      const off = new Set(status.off?.[kind] || []);
+      const anyOff = ids.some((id) => off.has(id));
+      const anyOn = ids.some((id) => !off.has(id));
+      return `<div class="knx-all">
+        <button class="btn secondary small" data-action="knx-all" data-entry="${entry}" data-kind="${kind}" data-on="1" ${anyOff ? "" : "disabled"}>All on</button>
+        <button class="btn secondary small" data-action="knx-all" data-entry="${entry}" data-kind="${kind}" data-on="" ${anyOn ? "" : "disabled"}>All off</button></div>`;
+    };
+    const section = (title, icon, rows, kind, ids) => (rows.length ? `
+      <div class="knx-group-title">${icon === "sun" ? sunSvg("") : `<ha-icon icon="${icon}"></ha-icon>`}${title}<span>${rows.length}</span>${kind ? allButtons(kind, ids) : ""}</div>
       <div class="knx-list">${rows.join("")}</div>` : "");
     const lights = (master.lights || []).map((l) => this._knxRow(master, status, "lights", l.id, l.name || l.default_name,
       `${this._miniName(master, l.mini_uid)} · ${l.key.replace("port", "").toUpperCase()}`, l,
@@ -1816,10 +1844,10 @@ class NetroniPanel extends HTMLElement {
         <div class="knx-legend"><span class="knx-chip"><em>On/off</em>control</span><span>KNX → Netroni</span>
           <span class="knx-chip state"><em>On/off</em>status</span><span>Netroni → KNX</span></div>
         ${this._admin ? this._knxLayoutTool(entry, status) : ""}
-        ${section("Lights", "mdi:lightbulb-outline", lights)}
-        ${section("Groups", "mdi:lightbulb-group-outline", groups)}
+        ${section("Lights", "mdi:lightbulb-outline", lights, "lights", (master.lights || []).map((l) => l.id))}
+        ${section("Groups", "mdi:lightbulb-group-outline", groups, "groups", (master.groups || []).map((g) => g.id))}
         ${scenes.length ? `
-      <div class="knx-group-title"><ha-icon icon="mdi:palette-outline"></ha-icon>Scenes<span>${scenes.length}</span></div>
+      <div class="knx-group-title"><ha-icon icon="mdi:palette-outline"></ha-icon>Scenes<span>${scenes.length}</span>${allButtons("scenes", (master.scenes || []).map((s) => s.id))}</div>
       <div class="knx-scene-address">
         <div class="grow"><div>Scene numbers arrive on</div>
           <div class="sub">KNX buttons and visualisations usually recall a scene by its number (1 to 64), all sent to this one address.</div></div>
@@ -1984,6 +2012,22 @@ class NetroniPanel extends HTMLElement {
         ${this._admin ? `<div class="actions left"><button class="btn" data-action="control-save" data-entry="${entry}">Save</button>
           ${status.password_set ? `<button class="btn secondary" data-action="control-clear-password" data-entry="${entry}">Remove password</button>` : ""}</div>` : ""}
       </div>`;
+  }
+
+  /** A device's name in Settings, linked to its Home Assistant device page when it has one. */
+  _nameLink(deviceId, name) {
+    return deviceId
+      ? `<a class="fact-link" data-action="device" data-device="${esc(deviceId)}" title="Its device page">${esc(name)}</a>`
+      : esc(name);
+  }
+
+  /** What is online on the XP-Link's ports: "no devices connected", "3 devices online on port 1",
+   * "3 devices online on port 1, 1 on port 2". */
+  _linkOnline(ports) {
+    if (!ports.length) return "no devices connected";
+    const [first, ...rest] = ports;
+    return `${first.online} ${first.online === 1 ? "device" : "devices"} online on port ${first.port}`
+      + rest.map((p) => `, ${p.online} on port ${p.port}`).join("");
   }
 
   /** The universe an XP-Mini's DMX block is in, for Art-Net and sACN while they are on: the one set,
@@ -2227,7 +2271,7 @@ class NetroniPanel extends HTMLElement {
       html += `<h4>XP-Minis</h4>${xpMinis
         .map((mini) => `
           <div class="set-row">
-            <div class="grow"><div>${esc(mini.name)}</div>
+            <div class="grow"><div>${this._nameLink(mini.device_id, mini.name)}</div>
               <div class="sub">${esc(mini.hardware_uid || mini.uid)} · ${mini.online ? `firmware ${esc(mini.firmware || "?")}` : "offline"}</div></div>
             <button class="btn secondary" data-action="mini-actions" data-entry="${entry}" data-uid="${esc(mini.uid)}" ${this._admin ? "" : "disabled"}
               title="Restart, DMX, dimming curve, factory reset, replace or remove">Manage…</button>
@@ -2240,7 +2284,7 @@ class NetroniPanel extends HTMLElement {
       html += `<h4>X-PoE switches</h4>${master.minis.filter(isSwitch)
         .map((mini) => `
           <div class="set-row">
-            <div class="grow"><div>${esc(mini.name)}</div>
+            <div class="grow"><div>${this._nameLink(mini.device_id, mini.name)}</div>
               <div class="sub">${esc(mini.xpoe.host || macText(mini.xpoe.mac))} · ${mini.online ? `firmware ${esc(mini.firmware || "?")}` : "offline"}</div></div>
             <button class="btn secondary" data-action="xpoe-ports" data-entry="${entry}" data-uid="${esc(mini.uid)}" ${mini.online ? "" : "disabled"}
               title="${mini.online ? "Load type, output range and power-on behaviour of each port" : "Only when it is online"}">Port settings…</button>
@@ -2261,7 +2305,7 @@ class NetroniPanel extends HTMLElement {
           const update = this._packUpdate(pack);
           return `
           <div class="set-row">
-            <div class="grow"><div>${esc(this._packName(pack))}</div>
+            <div class="grow"><div>${this._nameLink(pack.device_id, this._packName(pack))}</div>
               <div class="sub">${esc(pack.hardware_uid || pack.uid)}${pack.online ? ` · firmware ${esc(pack.firmware || "?")}` : ""}</div>
               ${update ? `<div class="sub">Firmware ${esc(update)} is available: <a class="fact-link" data-action="more-info" data-entity="${esc(pack.firmware_entity)}">install it</a>.</div>` : ""}</div>
             ${pack.online ? "" : this._chip(false, "", "Offline")}
@@ -2270,6 +2314,23 @@ class NetroniPanel extends HTMLElement {
           </div>`;
         })
         .join("")}`;
+    }
+    if (master.link) {
+      // The XP-Link behind this XP-Master: its firmware and its trunk (read every 15 seconds).
+      const link = master.link;
+      const name = this._nameLink(link.device_id, link.name);
+      const speed = (bps) => (bps >= 1e6 ? `${bps / 1e6} Mbit/s` : `${bps / 1e3} kbit/s`);
+      const trunk = !link.connected ? ""
+        : link.trunk_state === "up" && link.trunk_speed ? ` · trunk up at ${speed(link.trunk_speed)}`
+        : link.trunk_state === "changing" ? " · trunk choosing a speed"
+        : " · trunk not running";
+      html += `<h4>XP-Link</h4>
+          <div class="set-row">
+            <div class="grow"><div>${name}</div>
+              <div class="sub">${esc(link.uid)}${link.firmware ? ` · firmware ${esc(link.firmware)}` : ""}${link.connected ? ` · ${this._linkOnline(link.online || [])}` : ""}${trunk}</div>
+              ${link.update_available ? `<div class="sub">Firmware ${esc(link.update_available)} is available: <a class="fact-link" data-action="more-info" data-entity="${esc(link.firmware_entity || "")}">install it</a>.</div>` : ""}</div>
+            ${link.connected ? "" : this._chip(false, "", "Offline")}
+          </div>`;
     }
     if (xpMaster && (this._rs485[entry]?.available || this._rs485Restart[entry])) {
       html += this._fold(entry, "rs485", "mdi:ethernet", "Visio-Link ports", this._rs485Summary(entry),
@@ -2977,6 +3038,9 @@ class NetroniPanel extends HTMLElement {
           ${this._fact("Address", esc(master.host))}
           ${this._fact("XP-Minis", `${xpMinis}${offline ? ` <span class="warn-text">(${offline} offline)</span>` : ""}`)}${switches.length
             ? this._fact("X-PoE switches", `${switches.length}${switchesOffline ? ` <span class="warn-text">(${switchesOffline} offline)</span>` : ""}`) : ""}
+          ${master.link ? this._fact("XP-Link", !master.link.connected ? `<span class="warn-text">offline</span>`
+            : master.link.trunk_state === "up" && master.link.trunk_speed ? `trunk ${master.link.trunk_speed >= 1e6 ? `${master.link.trunk_speed / 1e6} Mbit/s` : `${master.link.trunk_speed / 1e3} kbit/s`}`
+            : "trunk not up") : ""}
           ${this._fact("Lights", master.lights.length)}
           ${this._fact("Tunable-white ports", tw)}
           ${this._fact("Firmware", this._firmware(master))}
@@ -4198,6 +4262,8 @@ const STYLE = `
   .knx-group-title ha-icon { --mdc-icon-size: 16px; }
   .knx-group-title .svg-icon { width: 16px; height: 16px; }
   .knx-group-title span { padding: 1px 7px; border-radius: 10px; background: var(--line); font-size: 11px; letter-spacing: 0; }
+  .knx-group-title .knx-all { margin-left: auto; display: flex; gap: 2px; text-transform: none; letter-spacing: 0; }
+  .knx-group-title .knx-all .btn { padding: 4px 10px; }
   .knx-list { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); }
   .knx-item + .knx-item { border-top: 1px solid var(--line); }
   .knx-item.editing { background: color-mix(in srgb, var(--primary-color) 4%, var(--card)); }
