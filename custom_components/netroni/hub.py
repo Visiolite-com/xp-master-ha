@@ -20,10 +20,12 @@ from .const import (
     CONF_FINGERPRINT,
     CONF_NEXT_FINGERPRINT,
     DOMAIN,
+    FEATURE_KNX_DEVICES,
     FEATURE_XPOE,
     LINK_MODEL,
     LINK_POLL_SECONDS,
     PORTS_PER_MINI,
+    PRODUCT_KNX,
     PRODUCT_X_POE,
 )
 
@@ -411,6 +413,15 @@ class NetroniHub:
     def is_xpoe(self, mini: dict | None) -> bool:
         return self.has_xpoe and bool(mini) and mini.get("product") == PRODUCT_X_POE
 
+    @property
+    def has_knx_devices(self) -> bool:
+        return FEATURE_KNX_DEVICES in self.features
+
+    def is_knx(self, mini: dict | None) -> bool:
+        """A KNX actuator (xp-master docs/knx.md): kept as a mini, its channels are lights. Online while
+        the XP-Master's KNX connection is up; the KNX page in the panel says why not."""
+        return self.has_knx_devices and bool(mini) and mini.get("product") == PRODUCT_KNX
+
     def mini_can(self, mini: dict | None, feature: str) -> bool:
         """Whether this mini offers a setting or entity. One WITH a "features" list offers only what is
         named there; one WITHOUT (every XP-Mini) does everything."""
@@ -760,7 +771,8 @@ class NetroniHub:
         issue_reg = ir.async_get(self.hass)
         minis = self.config.get("minis", [])
         switches = {mini["uid"]: mini for mini in minis if self.is_xpoe(mini)}  # theirs are further down
-        offline = {mini["uid"]: mini for mini in minis if not mini.get("online", True) and mini["uid"] not in switches}
+        offline = {mini["uid"]: mini for mini in minis if not mini.get("online", True) and mini["uid"] not in switches
+                   and not self.is_knx(mini)}  # a KNX actuator is offline with the KNX connection: no issue of its own
         candidates = {m["uid"]: m for m in minis if m.get("replace_candidate") and m.get("online", True)} if offline else {}
         packs = self.config.get("packs", [])
         packs_offline = {p["uid"]: p for p in packs if not p.get("online", True)}

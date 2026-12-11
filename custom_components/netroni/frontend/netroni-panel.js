@@ -191,13 +191,27 @@ const loadCollapsed = () => {
 };
 
 const portOf = (light) => Number(/^port(\d+)/.exec(light.key)?.[1]);
-const tagOf = (light) => light.key.replace(/^port/, "").toUpperCase(); // "3A", "3T"
+// "3A", "3T"; a KNX actuator's channel: "Ch 3"
+const tagOf = (light) => (/^Channel \d+$/.test(light.default_name || "") ? `Ch ${portOf(light)}` : light.key.replace(/^port/, "").toUpperCase());
 
 // An X-PoE switch (Amatis) is shown as one of the XP-Master's minis. It has a `features` list and
 // offers only what is named there; an XP-Mini has no list and does everything. Only an XP-Master that
 // knows the switches sends any of this (master.xpoe), so without one nothing here changes.
 const can = (mini, feature) => !mini?.features || mini.features.includes(feature);
 const isSwitch = (mini) => Boolean(mini?.xpoe);
+// A KNX actuator (xp-master docs/knx.md): a mini whose channels are lights, sent over KNX. Only an
+// XP-Master that drives them (master.knx_devices) sends one.
+const isKnx = (mini) => Boolean(mini?.knx);
+const isXpMini = (mini) => !isSwitch(mini) && !isKnx(mini);
+const KNX_CHANNEL_MAX = 8;
+const KNX_DEV_FIELDS = [["switch", "Switch"], ["switch_state", "Switch status"], ["brightness", "Brightness"], ["brightness_state", "Brightness status"]];
+/** A KNX group address as ETS writes it: 1/2/3 (31/7/255), 1/515 (31/2047) or 2563 (1-65535). */
+const knxAddressOk = (a) => {
+  let m;
+  if ((m = a.match(/^(\d{1,2})\/(\d{1,2})\/(\d{1,3})$/))) return +m[1] <= 31 && +m[2] <= 7 && +m[3] <= 255 && knxNumber(a) > 0;
+  if ((m = a.match(/^(\d{1,2})\/(\d{1,4})$/))) return +m[1] <= 31 && +m[2] <= 2047 && knxNumber(a) > 0;
+  return /^\d{1,5}$/.test(a) && +a >= 1 && +a <= 65535;
+};
 const macText = (mac) => (mac || "").match(/../g)?.join(":") || "";
 // A switch that was seen on the network and not added: what we say about it, by the XP-Master's reason.
 const FOUND_TEXT = {
@@ -231,6 +245,7 @@ class NetroniPanel extends HTMLElement {
     this._knxScan = {}; // entry_id -> {scanning} | {gateways} | {failed}: the last search
     this._knxEdit = null; // "entry|kind|id" whose KNX addresses are open for editing
     this._knxTool = {}; // entry_id -> {main, middles, replace}: the address layout tool, as typed
+    this._knxDev = null; // the KNX actuator being added or edited: {entry, uid (null: new), name, channels, errors}
     this._sacn = {}; // entry_id -> netroni/sacn_status result, or {failed}
     this._circadian = {}; // entry_id -> netroni/circadian_status result, or {failed}
     this._circEditors = {}; // entry_id -> its <netroni-circadian>, kept across redraws
@@ -734,6 +749,25 @@ class NetroniPanel extends HTMLElement {
         break;
       case "knx-addresses-save":
         this._saveKnxAddresses(d.entry, d.kind, d.id);
+        break;
+      case "knx-dev-new":
+        this._knxDevOpen(d.entry, null);
+        break;
+      case "knx-dev-edit":
+        this._knxDevOpen(d.entry, d.uid);
+        break;
+      case "knx-dev-cancel":
+        this._knxDev = null;
+        this._renderMain();
+        break;
+      case "knx-dev-add-channel":
+        this._knxDevAddChannel();
+        break;
+      case "knx-dev-drop-channel":
+        this._knxDevDropChannel(Number(d.index));
+        break;
+      case "knx-dev-save":
+        this._knxDevSave();
         break;
       case "knx-addresses-clear":
         this._saveKnxAddresses(d.entry, d.kind, d.id, true);
@@ -1508,7 +1542,7 @@ class NetroniPanel extends HTMLElement {
       }
     }
     // Not while an MQTT or circadian field is being typed in: drawing again would lose it.
-    const typing = this.shadowRoot.activeElement?.closest?.(".mqtt-form, .control-form, .knx-form, .knx-edit, .knx-layout, .knx-scene-address, .circadian-form");
+    const typing = this.shadowRoot.activeElement?.closest?.(".mqtt-form, .control-form, .knx-form, .knx-edit, .knx-layout, .knx-scene-address, .knx-dev-form, .circadian-form");
     if (changed && (this._tab === "settings" || this._tab === "installation") && !typing) this._renderMain();
   }
 
@@ -1800,6 +1834,7 @@ class NetroniPanel extends HTMLElement {
           <div><b>Individual address:</b> the XP-Master's own address on the KNX bus, like 1.1.250. With tunnelling, leave it empty and the interface picks one; fill it in only if the ETS project reserves a tunnel for the XP-Master. With routing, give it a free address on the line.</div></div>
         ${this._admin ? `<div class="actions left"><button class="btn" data-action="knx-save" data-entry="${entry}">Save</button></div>` : ""}
       </div>
+      ${this._knxActuators(master, status)}
       ${this._knxAddresses(master, status)}`;
   }
 
@@ -1808,6 +1843,8 @@ class NetroniPanel extends HTMLElement {
     const entry = master.entry_id;
     const key = `open:${entry}/knx-addresses`;
     const open = this._collapsed.has(key);
+    const actuatorUids = new Set((master.minis || []).filter(isKnx).map((m) => m.uid));
+    master = { ...master, lights: (master.lights || []).filter((l) => !actuatorUids.has(l.mini_uid)) }; // on KNX themselves
     const total = (master.lights || []).length + (master.groups || []).length + (master.scenes || []).length;
     const done = ["lights", "groups", "scenes"].reduce((n, k) => n + Object.keys(status[k] || {}).filter((id) => !(status.off?.[k] || []).includes(id)).length, 0);
     const head = `
@@ -1944,6 +1981,243 @@ class NetroniPanel extends HTMLElement {
             title="Edit ${esc(name)}'s addresses" aria-label="Edit ${esc(name)}'s addresses"><ha-icon icon="mdi:pencil-outline"></ha-icon></button>` : ""}
         </div>${form}
       </div>`;
+  }
+
+  // --- KNX actuators (xp-master docs/knx.md): a KNX actuator's channels as lights -----------------
+
+  /** The KNX page's list of actuators: each with its channels' addresses, edited in place. */
+  _knxActuators(master, status) {
+    if (!master.knx_devices) return "";
+    const entry = master.entry_id;
+    const actuators = (master.minis || []).filter(isKnx);
+    const edit = this._knxDev?.entry === entry ? this._knxDev : null;
+    const rows = actuators.map((m) => (edit?.uid === m.uid ? this._knxDevForm(master, edit) : this._knxDevRow(master, m))).join("");
+    const adding = edit && !edit.uid ? this._knxDevForm(master, edit) : "";
+    const add = this._admin && !edit
+      ? `<div class="knx-all"><button class="btn secondary small knx-dev-add" data-action="knx-dev-new" data-entry="${entry}">
+          <ha-icon icon="mdi:plus"></ha-icon>Add actuator</button></div>` : "";
+    const empty = `<div class="knx-dev-empty">
+        <ha-icon icon="mdi:light-switch"></ha-icon>
+        <div><div>Switch KNX lights from Netroni</div>
+          <div class="sub">Add a KNX switching or dimming actuator. Each channel becomes a light that X-Pack buttons, Home Assistant and the apps can switch, and it follows the actuator's status, also when it is switched on KNX.</div></div>
+      </div>`;
+    return `
+      <div class="knx-group-title knx-dev-title"><ha-icon icon="mdi:light-switch"></ha-icon>KNX actuators<span>${actuators.length}</span>${add}</div>
+      ${rows || adding ? `<div class="knx-list">${rows}${adding}</div>` : empty}
+      ${actuators.length && !status.connected ? `<div class="sub pad">${status.enabled ? "Not connected to KNX: the actuators are offline." : "KNX is off: the actuators are offline."}</div>` : ""}`;
+  }
+
+  /** One actuator: its name, its channels as address chips, online. */
+  _knxDevRow(master, mini) {
+    const entry = master.entry_id;
+    const channels = Object.entries(mini.knx?.channels || {}).sort((a, b) => a[0] - b[0]);
+    const dimming = channels.some(([, f]) => f.brightness);
+    const chips = channels.map(([ch, f]) => {
+      const cmd = f.brightness || f.switch;
+      const state = f.brightness_state || f.switch_state;
+      return `<span class="knx-chip" title="Channel ${ch}: ${esc([cmd, state].filter(Boolean).join(", status "))}"><em>${ch}</em>${esc(cmd)}${state ? `<i class="knx-dev-state">${esc(state)}</i>` : ""}</span>`;
+    }).join("");
+    const sub = channels.length
+      ? `${channels.length} channel${channels.length === 1 ? "" : "s"} · ${dimming ? "dimming" : "switching"}`
+      : "No channels yet";
+    return `
+      <div class="knx-item">
+        <div class="knx-item-row knx-dev-row">
+          <ha-icon class="knx-row-icon" icon="${dimming ? "mdi:lightbulb-on-50" : "mdi:light-switch"}"></ha-icon>
+          <div class="knx-item-name"><div>${esc(mini.name)}</div><div class="sub">${sub}</div></div>
+          <div class="knx-chips">${chips || `<span class="knx-none">No channels yet</span>`}</div>
+          ${this._chip(mini.online, "Online", "Offline")}
+          ${this._admin ? `<button class="icon-btn knx-edit-btn" data-action="knx-dev-edit" data-entry="${entry}" data-uid="${esc(mini.uid)}"
+            title="Edit ${esc(mini.name)}" aria-label="Edit ${esc(mini.name)}"><ha-icon icon="mdi:pencil-outline"></ha-icon></button>` : "<span></span>"}
+        </div>
+      </div>`;
+  }
+
+  /** The form: a name, and a card per channel with its four addresses (command and status side by side). */
+  _knxDevForm(master, d) {
+    const entry = master.entry_id;
+    const used = new Set(d.channels.map((c) => c.ch));
+    const cards = d.channels.map((c, i) => {
+      const options = Array.from({ length: KNX_CHANNEL_MAX }, (_, k) => k + 1)
+        .filter((n) => n === c.ch || !used.has(n))
+        .map((n) => `<option value="${n}" ${n === c.ch ? "selected" : ""}>${n}</option>`).join("");
+      const error = d.errors?.[i];
+      const field = ([fn, label]) => {
+        const bad = error?.fields?.includes(fn);
+        return `<label class="field knx-dev-field ${fn.endsWith("_state") ? "state" : ""} ${bad ? "bad" : ""}"><span>${label}</span>
+          <input data-ch-index="${i}" data-function="${fn}" value="${esc(c[fn] || "")}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`;
+      };
+      return `
+        <div class="knx-dev-ch ${error ? "bad" : ""}">
+          <div class="knx-dev-ch-head">
+            <label class="knx-dev-ch-num">Channel<select data-ch-index="${i}" data-function="ch" aria-label="Channel number">${options}</select></label>
+            ${d.channels.length > 1 ? `<button class="icon-btn small" data-action="knx-dev-drop-channel" data-index="${i}" title="Remove this channel" aria-label="Remove channel ${c.ch}">
+              <ha-icon icon="mdi:close"></ha-icon></button>` : ""}
+          </div>
+          <div class="knx-dev-fields">${KNX_DEV_FIELDS.map(field).join("")}</div>
+          ${error ? `<div class="knx-dev-error">${esc(error.text)}</div>` : ""}
+        </div>`;
+    }).join("");
+    const more = d.channels.length < KNX_CHANNEL_MAX
+      ? `<button class="knx-dev-ch knx-dev-more" data-action="knx-dev-add-channel"><ha-icon icon="mdi:plus"></ha-icon>Add channel</button>` : "";
+    return `
+      <div class="knx-item editing">
+        <div class="knx-dev-form" data-entry="${entry}">
+          <div class="knx-dev-head">
+            <label class="field knx-dev-name ${d.nameError ? "bad" : ""}"><span>Name</span>
+              <input id="knx-dev-name" value="${esc(d.name)}" placeholder="Kitchen actuator" maxlength="64" autocomplete="off"></label>
+            <p class="sub">Enter the group addresses from the ETS project. A switch or brightness address is required. Status addresses keep the light in step with the actuator.</p>
+          </div>
+          <div class="knx-dev-channels">${cards}${more}</div>
+          ${d.formError ? `<div class="knx-dev-error">${esc(d.formError)}</div>` : ""}
+          <div class="actions left">
+            <button class="btn small" data-action="knx-dev-save" ${this._busy ? "disabled" : ""}>${d.uid ? "Save" : "Add actuator"}</button>
+            <button class="btn secondary small" data-action="knx-dev-cancel">Cancel</button>
+            ${d.uid ? `<button class="btn secondary small knx-clear knx-clear-one" data-action="remove" data-entry="${entry}" data-uid="${esc(d.uid)}">
+              <ha-icon icon="mdi:trash-can-outline"></ha-icon>Remove actuator</button>` : ""}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  /** Open the form for a new actuator (uid null), or for one there is. */
+  _knxDevOpen(entry, uid) {
+    const mini = uid ? this._mini(entry, uid) : null;
+    const channels = mini
+      ? Object.entries(mini.knx?.channels || {}).sort((a, b) => a[0] - b[0]).map(([ch, f]) => ({ ch: Number(ch), ...f }))
+      : [{ ch: 1 }];
+    this._knxDev = { entry, uid, name: mini?.name || "", channels: channels.length ? channels : [{ ch: 1 }], errors: {} };
+    this._renderMain();
+    this.shadowRoot.getElementById("knx-dev-name")?.focus();
+  }
+
+  /** What is typed in the open form, into its state (before it is drawn again). */
+  _knxDevRead() {
+    const d = this._knxDev;
+    const form = this.shadowRoot.querySelector(".knx-dev-form");
+    if (!d || !form) return d;
+    d.name = form.querySelector("#knx-dev-name")?.value ?? d.name;
+    form.querySelectorAll("[data-ch-index]").forEach((el) => {
+      const c = d.channels[Number(el.dataset.chIndex)];
+      if (!c) return;
+      if (el.dataset.function === "ch") c.ch = Number(el.value);
+      else c[el.dataset.function] = el.value.trim();
+    });
+    return d;
+  }
+
+  _knxDevAddChannel() {
+    const d = this._knxDevRead();
+    if (!d || d.channels.length >= KNX_CHANNEL_MAX) return;
+    const used = new Set(d.channels.map((c) => c.ch));
+    const ch = Array.from({ length: KNX_CHANNEL_MAX }, (_, k) => k + 1).find((n) => !used.has(n));
+    // The next channel's addresses continue the last one's, when they end in a number: 3/0/1 -> 3/0/2.
+    const last = d.channels[d.channels.length - 1] || {};
+    const next = (a) => (a && /^\d+\/\d+\/\d+$/.test(a) && +a.split("/")[2] < 255 ? a.replace(/\d+$/, (n) => String(+n + 1)) : "");
+    d.channels.push({ ch, ...Object.fromEntries(KNX_DEV_FIELDS.map(([fn]) => [fn, next(last[fn])]).filter(([, v]) => v)) });
+    d.errors = {};
+    this._renderMain();
+  }
+
+  _knxDevDropChannel(index) {
+    const d = this._knxDevRead();
+    if (!d) return;
+    d.channels.splice(index, 1);
+    d.errors = {};
+    this._renderMain();
+  }
+
+  /** Every field checked before anything is sent; each problem shown at its channel. */
+  _knxDevCheck(d) {
+    d.errors = {};
+    d.nameError = false;
+    d.formError = "";
+    let ok = true;
+    d.channels.forEach((c, i) => {
+      const bad = KNX_DEV_FIELDS.map(([fn]) => fn).filter((fn) => c[fn] && !knxAddressOk(c[fn]));
+      if (d.channels.findIndex((o) => o.ch === c.ch) !== i) {
+        d.errors[i] = { fields: [], text: `Channel ${c.ch} is already used. Choose another number.` };
+        ok = false;
+      } else if (bad.length) {
+        d.errors[i] = { fields: bad, text: "Enter a group address like 1/0/1 (main 0-31, middle 0-7, sub 0-255)." };
+        ok = false;
+      } else if (!c.switch && !c.brightness) {
+        d.errors[i] = { fields: ["switch", "brightness"], text: "A switch or brightness address is required." };
+        ok = false;
+      }
+    });
+    if (!d.channels.length) {
+      d.formError = "Add at least one channel.";
+      ok = false;
+    }
+    return ok;
+  }
+
+  async _knxDevSave() {
+    const d = this._knxDevRead();
+    if (!d || !this._knxDevCheck(d)) {
+      this._renderMain();
+      return;
+    }
+    const channels = Object.fromEntries(d.channels.map((c) => [String(c.ch),
+      Object.fromEntries(KNX_DEV_FIELDS.map(([fn]) => [fn, c[fn]]).filter(([, v]) => v))]));
+    const name = d.name.trim();
+    try {
+      if (d.uid) {
+        const mini = this._mini(d.entry, d.uid);
+        if (name && name !== mini?.name) await this._call({ type: "netroni/mini_rename", entry_id: d.entry, uid: d.uid, name });
+        await this._call({ type: "netroni/knx_set_device", entry_id: d.entry, uid: d.uid, channels });
+        this._toast(`${name || mini?.name || "KNX actuator"} saved`);
+      } else {
+        const added = await this._call({ type: "netroni/knx_add_device", entry_id: d.entry, channels, ...(name ? { name } : {}) });
+        this._toast(`${added?.name || "KNX actuator"} added`);
+      }
+      this._knxDev = null;
+    } catch (err) {
+      d.formError = err?.message || String(err);
+    }
+    this._renderMain();
+  }
+
+  /** A KNX actuator in Overview: its channels as lights, as an XP-Mini's ports. */
+  _knxCard(master, mini) {
+    const data = `data-entry="${master.entry_id}" data-uid="${esc(mini.uid)}"`;
+    const name = esc(mini.name);
+    const lights = master.lights.filter((l) => l.mini_uid === mini.uid).sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }));
+    const channels = mini.knx?.channels || {};
+    const banner = !mini.online
+      ? this._banner("warn", "mdi:lan-disconnect", `<b>${name} is offline.</b> The XP-Master is not connected to KNX, so its lights cannot be switched. Check the KNX settings.`,
+        `<button class="btn secondary" data-action="tab" data-tab="settings">KNX settings</button>`)
+      : "";
+    const gear = this._admin
+      ? `<button class="icon-btn" data-action="knx-dev-edit" ${data} title="Edit its channels, or remove it"><ha-icon icon="mdi:cog-outline"></ha-icon></button>` : "";
+    const key = this._miniKey(master, mini.uid);
+    const closed = this._collapsed.has(key);
+    const tiles = lights.map((l) => {
+      const f = channels[String(portOf(l))] || {};
+      return `
+        <div class="port knx-ch">
+          <div class="port-head"><span class="port-name">Channel ${portOf(l)}</span>
+            <span class="knx-ch-addr">${esc(f.brightness || f.switch || "")}</span></div>
+          ${this._light(master, l, false)}
+        </div>`;
+    }).join("");
+    return `
+      <section class="card mini ${mini.online ? "" : "offline"} ${this._focused === mini.uid ? "focused" : ""}" id="mini-${esc(mini.uid)}">
+        <div class="card-head">
+          ${this._chevron(key, "its channels")}
+          <ha-icon class="head-icon" icon="mdi:light-switch"></ha-icon>
+          <div class="grow fold" data-action="collapse" data-key="${esc(key)}">
+            <h3>${name}</h3>
+            <div class="sub">KNX actuator · ${lights.length} channel${lights.length === 1 ? "" : "s"}${mini.area ? ` · ${esc(mini.area)}` : ""}</div>
+          </div>
+          ${gear}
+          ${this._chip(mini.online, "Online", "Offline")}
+          ${mini.device_id ? this._deviceLink(mini.device_id) : ""}
+        </div>
+        ${banner}
+        ${closed ? this._miniSummary(master, mini) : `<div class="ports">${tiles || `<div class="empty small">No channels yet.</div>`}</div>`}
+      </section>`;
   }
 
   async _setControl(entry, fields) {
@@ -2265,7 +2539,7 @@ class NetroniPanel extends HTMLElement {
         </div>
         ${available}`;
     }
-    const xpMinis = master.minis.filter((m) => !isSwitch(m));
+    const xpMinis = master.minis.filter(isXpMini);
     if (xpMinis.length) {
       // Each XP-Mini's own menu, as on its card in Overview: restart, DMX, dimming curve, reset, replace, remove.
       html += `<h4>XP-Minis</h4>${xpMinis
@@ -3008,8 +3282,9 @@ class NetroniPanel extends HTMLElement {
   _installation(master) {
     const tw = master.minis.reduce((n, m) => n + m.pairs.length, 0);
     const switches = master.minis.filter(isSwitch);
-    const xpMinis = master.minis.length - switches.length;
-    const offline = master.minis.filter((m) => !m.online && !isSwitch(m)).length;
+    const actuators = master.minis.filter(isKnx);
+    const xpMinis = master.minis.length - switches.length - actuators.length;
+    const offline = master.minis.filter((m) => !m.online && isXpMini(m)).length;
     const switchesOffline = switches.filter((m) => !m.online).length;
     const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
     // Coming from an XP-Mini's device page: that one is shown, whatever was closed.
@@ -3020,6 +3295,7 @@ class NetroniPanel extends HTMLElement {
       ? `<button class="summary link" data-action="collapse" data-key="${esc(key)}">${[
           xpMinis || !switches.length ? count(xpMinis, "XP-Mini", "XP-Minis") : "",
           switches.length ? count(switches.length, "X-PoE switch", "X-PoE switches") : "",
+          actuators.length ? count(actuators.length, "KNX actuator", "KNX actuators") : "",
         ].filter(Boolean).join(" and ")} hidden · show</button>`
       : "";
     const head = `
@@ -3176,9 +3452,10 @@ class NetroniPanel extends HTMLElement {
 
   _miniCard(master, mini) {
     if (isSwitch(mini)) return this._switchCard(master, mini);
+    if (isKnx(mini)) return this._knxCard(master, mini);
     const ports = Array.from({ length: master.ports_per_mini }, (_, i) => this._port(master, mini, i + 1)).join("");
     const data = `data-entry="${master.entry_id}" data-uid="${esc(mini.uid)}"`;
-    const spares = master.minis.filter((m) => m.online && m.uid !== mini.uid && !isSwitch(m)); // a switch replaces no XP-Mini
+    const spares = master.minis.filter((m) => m.online && m.uid !== mini.uid && isXpMini(m)); // a switch replaces no XP-Mini
     const offline = !mini.online
       ? this._banner(
           "warn",
@@ -3968,6 +4245,11 @@ class NetroniPanel extends HTMLElement {
           <p class="sub">The switch will not be added again automatically. It can be added again later in this panel.</p>`;
         action = `<button class="btn danger" data-action="confirm-remove" ${this._busy ? "disabled" : ""}>Remove X-PoE switch</button>`;
       }
+      if (isKnx(mini)) {
+        body = `<p>${esc(mini.name)} will be removed from the XP-Master, together with its lights and their names. Nothing is sent to the actuator: its channels stay as they are.</p>
+          <p class="sub">X-Pack buttons set to one of its channels no longer switch it.</p>`;
+        action = `<button class="btn danger" data-action="confirm-remove" ${this._busy ? "disabled" : ""}>Remove KNX actuator</button>`;
+      }
     } else if (d.kind === "pack-actions") {
       const pack = this._pack(d.entry, d.uid);
       const name = pack ? this._packName(pack) : d.uid;
@@ -4002,7 +4284,7 @@ class NetroniPanel extends HTMLElement {
       const master = this._master(d.entry);
       const mini = this._mini(d.entry, d.uid);
       const data = `data-entry="${d.entry}" data-uid="${esc(d.uid)}"`;
-      const spares = (master?.minis || []).some((m) => m.online && m.uid !== d.uid && !isSwitch(m));
+      const spares = (master?.minis || []).some((m) => m.online && m.uid !== d.uid && isXpMini(m));
       const item = (action, icon, label, text, enabled, danger = false) => `
         <button class="menu-item ${danger ? "danger-text" : ""}" data-action="${action}" ${data} ${enabled ? "" : "disabled"}>
           <ha-icon icon="${icon}"></ha-icon><span><b>${label}</b><span class="sub">${text}</span></span></button>`;
@@ -4077,7 +4359,7 @@ class NetroniPanel extends HTMLElement {
       const master = this._master(d.entry);
       const mini = this._mini(d.entry, d.uid);
       const name = esc(mini?.name || d.uid);
-      const spares = (master?.minis || []).filter((m) => m.online && m.uid !== d.uid && !isSwitch(m)).sort((a, b) => b.replace_candidate - a.replace_candidate);
+      const spares = (master?.minis || []).filter((m) => m.online && m.uid !== d.uid && isXpMini(m)).sort((a, b) => b.replace_candidate - a.replace_candidate);
       title = `Replace ${name}`;
       body = `<p>The new XP-Mini takes the place of ${name}: its DMX block ${mini?.dmx_start}, port settings, light names, areas and groups. The lights keep their entities, so automations, scenes, dashboards and Matter apps keep working.</p>
         <label class="field"><span>New XP-Mini</span>
@@ -4314,11 +4596,49 @@ const STYLE = `
     background: color-mix(in srgb, var(--primary-color) 6%, transparent); }
   .knx-help ha-icon { --mdc-icon-size: 18px; flex: none; color: var(--primary-color); margin-top: 1px; }
   .knx-help b { color: var(--primary-text-color); font-weight: 600; }
+  .knx-dev-title .knx-dev-add { display: inline-flex; align-items: center; gap: 4px; }
+  .knx-dev-add ha-icon { --mdc-icon-size: 16px; }
+  .knx-dev-row { grid-template-columns: 22px minmax(130px, 210px) 1fr auto 32px; }
+  .knx-dev-row .chip { white-space: nowrap; }
+  .knx-dev-state { font-style: normal; margin-left: 4px; padding-left: 6px; color: var(--success-color, #43a047);
+    border-left: 1px solid color-mix(in srgb, var(--primary-color) 25%, transparent); }
+  .knx-dev-empty { display: flex; gap: 14px; align-items: flex-start; padding: 16px; border: 1px dashed var(--line); border-radius: 14px; }
+  .knx-dev-empty > ha-icon { --mdc-icon-size: 26px; color: var(--primary-color); flex: none; margin-top: 2px; }
+  .knx-dev-empty > div > div:first-child { font-weight: 500; margin-bottom: 2px; }
+  .knx-dev-form { padding: 14px 16px 16px; }
+  .knx-dev-head { display: grid; grid-template-columns: minmax(180px, 280px) 1fr; gap: 6px 20px; align-items: end; }
+  .knx-dev-head .field { margin-top: 0; }
+  .knx-dev-head .sub { margin: 0 0 6px; font-size: 12.5px; line-height: 1.45; }
+  .knx-dev-channels { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 16px; }
+  .knx-dev-ch { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px 12px; background: var(--card); }
+  .knx-dev-ch.bad { border-color: var(--bad); }
+  .knx-dev-ch-head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+  .knx-dev-ch-head .icon-btn.small { width: 28px; height: 28px; --mdc-icon-size: 16px; color: var(--secondary-text-color); }
+  .knx-dev-ch-num { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-size: 13.5px; }
+  .knx-dev-ch-num select { font: inherit; padding: 2px 4px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card); color: var(--primary-text-color); }
+  .knx-dev-fields { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
+  .knx-dev-field { margin-top: 8px; }
+  .knx-dev-field > span { font-size: 11.5px; }
+  .knx-dev-field input { font-family: var(--code-font-family, ui-monospace, monospace); }
+  .knx-dev-field.state > span { color: var(--success-color, #43a047); }
+  .knx-dev-field.bad input, .knx-dev-name.bad input { border-color: var(--bad); }
+  .knx-dev-error { margin-top: 8px; font-size: 12.5px; color: var(--bad); }
+  .knx-dev-more { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 64px; cursor: pointer;
+    border-style: dashed; color: var(--primary-color); font: inherit; font-weight: 500; background: transparent; }
+  .knx-dev-more:hover { background: color-mix(in srgb, var(--primary-color) 5%, transparent); }
+  .knx-dev-more ha-icon { --mdc-icon-size: 18px; }
+  .knx-dev-form .actions { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .knx-dev-form .knx-clear-one { margin-left: auto; color: var(--bad); display: inline-flex; align-items: center; gap: 5px; }
+  .knx-ch-addr { margin-left: auto; font: 500 11.5px var(--code-font-family, ui-monospace, monospace); color: var(--secondary-text-color); }
   .knx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); column-gap: 12px; }
   .knx-grid .field { margin-top: 10px; }
   .knx-grid .field input { font-family: var(--code-font-family, ui-monospace, monospace); }
   @container knx (max-width: 640px) {
     .knx-layout { grid-template-columns: 1fr; gap: 14px; padding: 16px 14px; }
+    .knx-dev-head { grid-template-columns: 1fr; }
+    .knx-dev-row { grid-template-columns: 22px 1fr auto 32px; }
+    .knx-dev-row .knx-chips { grid-column: 2 / 5; grid-row: 2; }
     .knx-item-row { grid-template-columns: 36px 22px 1fr 32px; row-gap: 8px; }
     .knx-chips { grid-column: 2 / 4; grid-row: 2; }
     .knx-edit { padding-left: 14px; }

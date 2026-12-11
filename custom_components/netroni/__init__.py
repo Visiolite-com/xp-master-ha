@@ -147,7 +147,7 @@ async def async_remove_config_entry_device(
         return True  # the XP-Master no longer has it
     # An X-PoE switch is online whenever it has power: the XP-Master removes it as it is, and does
     # not add it again by itself.
-    if mini.get("online", True) and not hub.is_xpoe(mini):
+    if mini.get("online", True) and not hub.is_xpoe(mini) and not hub.is_knx(mini):
         raise HomeAssistantError(
             f"{mini['name']} is still connected. Disconnect it first, or use Factory reset (Configure) "
             "to start it afresh."

@@ -87,6 +87,9 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_knx_scan,
         ws_knx_fill,
         ws_knx_clear,
+        ws_knx_add_device,
+        ws_knx_set_device,
+        ws_mini_rename,
         ws_xpoe_add,
         ws_xpoe_trust,
         ws_xpoe_login,
@@ -345,6 +348,8 @@ def _overview(hass: HomeAssistant) -> dict:
             if hub.is_xpoe(mini):
                 xpoe = mini.get("xpoe") or {}
                 minis[-1]["xpoe"] = {key: xpoe.get(key) for key in ("host", "mac", "firmware", "model", "trusted", "problem")}
+            if hub.is_knx(mini):  # a KNX actuator: its channels' group addresses
+                minis[-1]["knx"] = {"channels": dict((mini.get("knx") or {}).get("channels") or {})}
         lights = []
         for light in hub.config.get("lights", []):
             entity_id = ent_reg.async_get_entity_id("light", DOMAIN, f"{hub.entity_prefix}_{light['id']}")
@@ -430,6 +435,8 @@ def _overview(hass: HomeAssistant) -> dict:
                 # X-PoE switches: only an XP-Master that knows them has these two keys. The switches it
                 # has seen and not added: {mac, host, address, reason} each.
                 **({"xpoe": True, "xpoe_found": hub.xpoe_found} if hub.has_xpoe else {}),
+                # KNX actuators: only an XP-Master that drives them has this key
+                **({"knx_devices": True} if hub.has_knx_devices else {}),
                 "packs": [
                     {
                         **pack,
@@ -1322,6 +1329,71 @@ async def ws_knx_clear(hass: HomeAssistant, connection: websocket_api.ActiveConn
         _error(connection, msg["id"], err)
         return
     connection.send_result(msg["id"], status)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "netroni/mini_rename",
+        vol.Required("entry_id"): str,
+        vol.Required("uid"): vol.All(str, vol.Length(max=40)),
+        vol.Required("name"): vol.All(str, vol.Length(min=1, max=64)),
+    }
+)
+@websocket_api.async_response
+async def ws_mini_rename(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """A mini's name on the XP-Master (a KNX actuator's, from its form on the KNX page)."""
+    await _mini_command(connection, msg, _hub(hass, msg["entry_id"]), "mini/update", uid=msg["uid"], name=msg["name"])
+
+
+_KNX_CHANNELS = {
+    vol.All(str, vol.Length(max=2)): {
+        vol.In(["switch", "switch_state", "brightness", "brightness_state"]): vol.All(str, vol.Length(max=20))
+    }
+}
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "netroni/knx_add_device",
+        vol.Required("entry_id"): str,
+        vol.Optional("name"): vol.All(str, vol.Length(max=64)),
+        vol.Required("channels"): _KNX_CHANNELS,
+    }
+)
+@websocket_api.async_response
+async def ws_knx_add_device(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """A KNX actuator, each channel with addresses a light: {uid, name, online}."""
+    hub = _hub(hass, msg["entry_id"])
+    try:
+        result = await hub.client.call("knx/add_device", **({"name": msg["name"]} if msg.get("name") else {}),
+                                       channels=msg["channels"])
+    except NetroniError as err:
+        _error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "netroni/knx_set_device",
+        vol.Required("entry_id"): str,
+        vol.Required("uid"): vol.All(str, vol.Length(max=40)),
+        vol.Required("channels"): _KNX_CHANNELS,
+    }
+)
+@websocket_api.async_response
+async def ws_knx_set_device(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """A KNX actuator's channels, all of them (one left out goes, with its light)."""
+    hub = _hub(hass, msg["entry_id"])
+    try:
+        result = await hub.client.call("knx/set_device", uid=msg["uid"], channels=msg["channels"])
+    except NetroniError as err:
+        _error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], result)
 
 
 # --- remote access: Home Assistants elsewhere on the LAN, paired with this XP-Master ---

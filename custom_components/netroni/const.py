@@ -12,6 +12,9 @@ FEATURE_XPOE = "xpoe"  # in hello's features: this XP-Master knows X-PoE switche
 PRODUCT_X_POE = 32769  # a mini's "product" (0x8001); an XP-Mini has none
 XPOE_MANUFACTURER = "Amatis"
 XPOE_MODEL = "X-PoE"
+FEATURE_KNX_DEVICES = "knx_devices"  # in hello's features: this XP-Master drives KNX actuators
+PRODUCT_KNX = 32770  # a KNX actuator's "product" (0x8002): its channels are lights, sent over KNX
+KNX_MODEL = "KNX actuator"
 API_VERSION = 3  # Netroni service API this integration speaks
 # The Netroni service's API token, mounted into the Home Assistant container on an XP-Master
 TOKEN_FILE = "/run/netroni/api-token"

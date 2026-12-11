@@ -10,7 +10,7 @@ from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, Device
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN, LINK_MODEL, MANUFACTURER, XPOE_MANUFACTURER, XPOE_MODEL
+from .const import DOMAIN, KNX_MODEL, LINK_MODEL, MANUFACTURER, XPOE_MANUFACTURER, XPOE_MODEL
 from .hub import NetroniHub, uid_text
 from .panel import PANEL_URL_PATH
 
@@ -26,6 +26,16 @@ class NetroniEntity(Entity):
         mini = hub.mini(mini_uid) or {}
         if hub.is_xpoe(mini):
             self._attr_device_info = xpoe_device_info(hub, mini)
+            return
+        if hub.is_knx(mini):  # on KNX, reached through the XP-Master's KNX connection
+            self._attr_device_info = DeviceInfo(
+                identifiers={(DOMAIN, mini_uid)},
+                manufacturer="KNX",
+                model=KNX_MODEL,
+                name=mini.get("name") or KNX_MODEL,
+                configuration_url=f"homeassistant://{PANEL_URL_PATH}?mini={quote(mini_uid)}",
+                via_device_id=hub.master_device_id,
+            )
             return
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, mini_uid)},
