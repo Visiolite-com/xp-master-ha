@@ -108,6 +108,8 @@ const X_POE_FACE =
   "M543.9,324.2l-478.8-1c-4.9,0-8.3-5-6.5-9.6l51.7-128.5c2.1-5.3,7.3-8.8,13-8.7l472.7,0.5 c4.8,0,8.2,4.8,6.6,9.3L" +
   "557,314.9C555.1,320.5,549.8,324.2,543.9,324.2z";
 const XPOE_SVG = `<svg class="xpoe-icon" viewBox="0 0 708.7 708.7" aria-hidden="true"><path fill="#D4F28B" d="M0,551.2l0-393.7C0,70.5,70.5,0,157.5,0l393.7,0c87,0,157.5,70.5,157.5,157.5v393.7 c0,87-70.5,157.5-157.5,157.5H157.5C70.5,708.7,0,638.2,0,551.2z"/><path fill="#2F3D0F" d="${X_POE}"/><path fill="#D4F28B" d="${X_POE_FACE}"/></svg>`;
+// assets/knx.svg: a KNX actuator, the KNX logo as it is (Wikimedia Commons KNX_logo.svg) in a white tile, as the X-PoE icon.
+const KNX_SVG = `<svg class="xpoe-icon" viewBox="0 0 708.7 708.7" aria-hidden="true"><path fill="#FFFFFF" stroke="#DDE1E4" stroke-width="10" d="M0,551.2V157.5C0,70.5,70.5,0,157.5,0H551.2c87,0,157.5,70.5,157.5,157.5V551.2c0,87-70.5,157.5-157.5,157.5H157.5C70.5,708.7,0,638.2,0,551.2Z"/><path fill="#006BB6" d="M353.39,244.31C353.39,244.31 428.2,243.6 496.35,265.36C564.52,287.1 608.52,326.29 608.52,326.29L654.42,326.3C654.42,326.3 606.18,273.12 513.39,240.49C420.61,207.88 353.39,211.89 353.39,211.89L353.39,244.31Z"/><path fill="#0CB14B" d="M197.65,238.95C110.47,266.4 52.34,326.31 52.34,326.31L98.27,326.3C98.27,326.3 136.3,289.18 209.81,265.88C283.3,242.59 353.26,244.32 353.26,244.32L353.26,211.9C353.26,211.9 285.34,208.4 197.65,238.95Z"/><path fill="#8E979D" d="M315.74,335.37L386.99,435.85L386.61,335.69L432.23,335.58L432.26,495.65L379.55,495.64L305.98,396.24L305.19,495.64L260.13,495.64L260.13,335.35Z"/><path fill="#006BB6" d="M656.5,496.97L601.34,496.69L552.9,438.94L496.37,496.97L450.33,496.97L531.81,413.83L467,336.59L520.76,336.63L561.3,383.89L608.3,336.63L654.33,336.63L582.38,409.01Z"/><path fill="#0CB14B" d="M152.57,410.89L146.04,402.66L211.28,336.48L164.66,336.48L98.23,404.02L98.23,336.64L52.31,336.64L52.2,496.96L98.23,496.97L98.23,451.18L116.42,432.74L170.24,496.79L225.3,496.78Z"/></svg>`;
 
 const sunSvg = (cls, title = "") =>
   `<svg class="${cls} svg-icon" viewBox="0 0 24 24" ${title ? `role="img" aria-label="${title}"><title>${title}</title>` : 'aria-hidden="true">'}<path d="${SUN_PATH}"/></svg>`;
@@ -2023,7 +2025,7 @@ class NetroniPanel extends HTMLElement {
     return `
       <div class="knx-item">
         <div class="knx-item-row knx-dev-row">
-          <ha-icon class="knx-row-icon" icon="${dimming ? "mdi:lightbulb-on-50" : "mdi:light-switch"}"></ha-icon>
+          ${KNX_SVG}
           <div class="knx-item-name"><div>${esc(mini.name)}</div><div class="sub">${sub}</div></div>
           <div class="knx-chips">${chips || `<span class="knx-none">No channels yet</span>`}</div>
           ${this._chip(mini.online, "Online", "Offline")}
@@ -2206,7 +2208,7 @@ class NetroniPanel extends HTMLElement {
       <section class="card mini ${mini.online ? "" : "offline"} ${this._focused === mini.uid ? "focused" : ""}" id="mini-${esc(mini.uid)}">
         <div class="card-head">
           ${this._chevron(key, "its channels")}
-          <ha-icon class="head-icon" icon="mdi:light-switch"></ha-icon>
+          ${KNX_SVG}
           <div class="grow fold" data-action="collapse" data-key="${esc(key)}">
             <h3>${name}</h3>
             <div class="sub">KNX actuator · ${lights.length} channel${lights.length === 1 ? "" : "s"}${mini.area ? ` · ${esc(mini.area)}` : ""}</div>
@@ -4598,7 +4600,8 @@ const STYLE = `
   .knx-help b { color: var(--primary-text-color); font-weight: 600; }
   .knx-dev-title .knx-dev-add { display: inline-flex; align-items: center; gap: 4px; }
   .knx-dev-add ha-icon { --mdc-icon-size: 16px; }
-  .knx-dev-row { grid-template-columns: 22px minmax(130px, 210px) 1fr auto 32px; }
+  .knx-dev-row { grid-template-columns: 32px minmax(130px, 210px) 1fr auto 32px; }
+  .knx-dev-row .xpoe-icon { width: 32px; height: 32px; margin: 0; } /* the KNX tile (KNX_SVG) */
   .knx-dev-row .chip { white-space: nowrap; }
   .knx-dev-state { font-style: normal; margin-left: 4px; padding-left: 6px; color: var(--success-color, #43a047);
     border-left: 1px solid color-mix(in srgb, var(--primary-color) 25%, transparent); }
@@ -4637,7 +4640,7 @@ const STYLE = `
   @container knx (max-width: 640px) {
     .knx-layout { grid-template-columns: 1fr; gap: 14px; padding: 16px 14px; }
     .knx-dev-head { grid-template-columns: 1fr; }
-    .knx-dev-row { grid-template-columns: 22px 1fr auto 32px; }
+    .knx-dev-row { grid-template-columns: 32px 1fr auto 32px; }
     .knx-dev-row .knx-chips { grid-column: 2 / 5; grid-row: 2; }
     .knx-item-row { grid-template-columns: 36px 22px 1fr 32px; row-gap: 8px; }
     .knx-chips { grid-column: 2 / 4; grid-row: 2; }
